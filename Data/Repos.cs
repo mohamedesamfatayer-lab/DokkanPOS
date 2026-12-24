@@ -1,0 +1,426 @@
+namespace DokkanPOS.Data;
+
+public static class UserRepo
+{
+    const string Cols = "Id,Username,FullName,PasswordHash,Salt,IsAdmin,Permissions,IsActive,MustChangePassword,CreatedAt";
+
+    static User Map(SqliteDataReader r) => new()
+    {
+        Id = r.Long("Id"),
+        Username = r.Str("Username"),
+        FullName = r.Str("FullName"),
+        PasswordHash = r.Str("PasswordHash"),
+        Salt = r.Str("Salt"),
+        IsAdmin = r.Bool("IsAdmin"),
+        Permissions = (Perm)r.Long("Permissions"),
+        IsActive = r.Bool("IsActive"),
+        MustChangePassword = r.Bool("MustChangePassword"),
+        CreatedAt = r.Str("CreatedAt"),
+    };
+
+    public static List<User> GetAll()
+    {
+        using var c = Db.Open();
+        return c.Query($"SELECT {Cols} FROM Users ORDER BY IsAdmin DESC, Username", Map);
+    }
+
+    public static User GetById(long id)
+    {
+        using var c = Db.Open();
+        return c.Query($"SELECT {Cols} FROM Users WHERE Id=$id", Map, ("$id", id)).FirstOrDefault();
+    }
+
+    public static User GetByUsername(string username)
+    {
+        using var c = Db.Open();
+        return c.Query($"SELECT {Cols} FROM Users WHERE Username=$u", Map, ("$u", username)).FirstOrDefault();
+    }
+
+    public static User Authenticate(string username, string password)
+    {
+        var user = GetByUsername(username.Trim());
+        if (user == null || !user.IsActive) return null;
+        return PasswordHasher.Verify(password, user.PasswordHash, user.Salt) ? user : null;
+    }
+
+    public static bool UsernameExists(string username, long exceptId)
+    {
+        using var c = Db.Open();
+        return c.Scalar<long>("SELECT COUNT(*) FROM Users WHERE Username=$u AND Id<>$id", ("$u", username), ("$id", exceptId)) > 0;
+    }
+
+    public static long CountActiveAdmins(long exceptId)
+    {
+        using var c = Db.Open();
+        return c.Scalar<long>("SELECT COUNT(*) FROM Users WHERE IsAdmin=1 AND IsActive=1 AND Id<>$id", ("$id", exceptId));
+    }
+
+    public static long Insert(User u, string password)
+    {
+        var (hash, salt) = PasswordHasher.Hash(password);
+        using var c = Db.Open();
+        c.Exec(@"INSERT INTO Users(Username,FullName,PasswordHash,Salt,IsAdmin,Permissions,IsActive,MustChangePassword,CreatedAt)
+                 VALUES($u,$n,$h,$s,$a,$p,$act,$m,$d)",
+            ("$u", u.Username), ("$n", u.FullName), ("$h", hash), ("$s", salt), ("$a", u.IsAdmin),
+            ("$p", (long)u.Permissions), ("$act", u.IsActive), ("$m", u.MustChangePassword), ("$d", Db.Now()));
+        return c.Scalar<long>("SELECT last_insert_rowid()");
+    }
+
+    public static void Update(User u)
+    {
+        using var c = Db.Open();
+        c.Exec("UPDATE Users SET Username=$u, FullName=$n, IsAdmin=$a, Permissions=$p, IsActive=$act WHERE Id=$id",
+            ("$u", u.Username), ("$n", u.FullName), ("$a", u.IsAdmin), ("$p", (long)u.Permissions), ("$act", u.IsActive), ("$id", u.Id));
+    }
+
+    public static void SetPassword(long id, string password, bool mustChange)
+    {
+        var (hash, salt) = PasswordHasher.Hash(password);
+        using var c = Db.Open();
+        c.Exec("UPDATE Users SET PasswordHash=$h, Salt=$s, MustChangePassword=$m WHERE Id=$id",
+            ("$h", hash), ("$s", salt), ("$m", mustChange), ("$id", id));
+    }
+}
+
+public static class CategoryRepo
+{
+    public static List<Category> GetAll()
+    {
+        using var c = Db.Open();
+        return c.Query("SELECT Id, Name FROM Categories ORDER BY Name", r => new Category { Id = r.Long("Id"), Name = r.Str("Name") });
+    }
+
+    public static bool Exists(string name, long exceptId)
+    {
+        using var c = Db.Open();
+        return c.Scalar<long>("SELECT COUNT(*) FROM Categories WHERE Name=$n AND Id<>$id", ("$n", name), ("$id", exceptId)) > 0;
+    }
+
+    public static void Insert(string name)
+    {
+        using var c = Db.Open();
+        c.Exec("INSERT INTO Categories(Name) VALUES($n)", ("$n", name));
+    }
+
+    public static void Rename(long id, string name)
+    {
+        using var c = Db.Open();
+        c.Exec("UPDATE Categories SET Name=$n WHERE Id=$id", ("$n", name), ("$id", id));
+    }
+
+    /// <summary>يحذف التصنيف إذا لم يكن عليه أصناف. يرجع false إذا كان مستخدماً.</summary>
+    public static bool Delete(long id)
+    {
+        using var c = Db.Open();
+        if (c.Scalar<long>("SELECT COUNT(*) FROM Products WHERE CategoryId=$id", ("$id", id)) > 0) return false;
+        c.Exec("DELETE FROM Categories WHERE Id=$id", ("$id", id));
+        return true;
+    }
+}
+
+public static class ProductRepo
+{
+    const string Select = @"SELECT p.Id, p.Barcode, p.Name, p.CategoryId, c.Name AS CategoryName, p.BuyPrice, p.SellPrice,
+                                   p.Quantity, p.MinQuantity, p.ExpiryDate, p.IsActive
+                            FROM Products p LEFT JOIN Categories c ON c.Id = p.CategoryId";
+
+    static Product Map(SqliteDataReader r) => new()
+    {
+        Id = r.Long("Id"),
+        Barcode = r.Str("Barcode"),
+        Name = r.Str("Name"),
+        CategoryId = r.LongN("CategoryId"),
+        CategoryName = r.Str("CategoryName"),
+        BuyPrice = r.Dec("BuyPrice"),
+        SellPrice = r.Dec("SellPrice"),
+        Quantity = r.Dec("Quantity"),
+        MinQuantity = r.Dec("MinQuantity"),
+        ExpiryDate = r.DateOnlyN("ExpiryDate"),
+        IsActive = r.Bool("IsActive"),
+    };
+
+    public static List<Product> Search(string text, long? categoryId, bool includeInactive)
+    {
+        text = (text ?? "").Trim();
+        using var c = Db.Open();
+        return c.Query(Select + @"
+            WHERE (p.IsActive = 1 OR $inc = 1)
+              AND ($cat IS NULL OR p.CategoryId = $cat)
+              AND ($t = '' OR p.Name LIKE $like OR p.Barcode LIKE $like)
+            ORDER BY p.Name", Map,
+            ("$inc", includeInactive), ("$cat", categoryId), ("$t", text), ("$like", "%" + text + "%"));
+    }
+
+    public static Product GetByBarcode(string barcode)
+    {
+        using var c = Db.Open();
+        return c.Query(Select + " WHERE p.Barcode = $b AND p.IsActive = 1", Map, ("$b", barcode)).FirstOrDefault();
+    }
+
+    public static Product GetById(long id)
+    {
+        using var c = Db.Open();
+        return c.Query(Select + " WHERE p.Id = $id", Map, ("$id", id)).FirstOrDefault();
+    }
+
+    public static bool BarcodeExists(string barcode, long exceptId)
+    {
+        using var c = Db.Open();
+        return c.Scalar<long>("SELECT COUNT(*) FROM Products WHERE Barcode=$b AND Id<>$id", ("$b", barcode), ("$id", exceptId)) > 0;
+    }
+
+    static (string, object)[] Params(Product p) => new (string, object)[]
+    {
+        ("$b", string.IsNullOrWhiteSpace(p.Barcode) ? null : p.Barcode.Trim()),
+        ("$n", p.Name.Trim()),
+        ("$cat", p.CategoryId),
+        ("$buy", p.BuyPrice),
+        ("$sell", p.SellPrice),
+        ("$q", p.Quantity),
+        ("$min", p.MinQuantity),
+        ("$exp", p.ExpiryDate.HasValue ? Db.ToDbDate(p.ExpiryDate.Value) : null),
+        ("$act", p.IsActive),
+        ("$id", p.Id),
+    };
+
+    public static void Insert(Product p)
+    {
+        using var c = Db.Open();
+        c.Exec(@"INSERT INTO Products(Barcode,Name,CategoryId,BuyPrice,SellPrice,Quantity,MinQuantity,ExpiryDate,IsActive)
+                 VALUES($b,$n,$cat,$buy,$sell,$q,$min,$exp,$act)", Params(p));
+    }
+
+    public static void Update(Product p)
+    {
+        using var c = Db.Open();
+        c.Exec(@"UPDATE Products SET Barcode=$b, Name=$n, CategoryId=$cat, BuyPrice=$buy, SellPrice=$sell,
+                 Quantity=$q, MinQuantity=$min, ExpiryDate=$exp, IsActive=$act WHERE Id=$id", Params(p));
+    }
+
+    public static void SetActive(long id, bool active)
+    {
+        using var c = Db.Open();
+        c.Exec("UPDATE Products SET IsActive=$a WHERE Id=$id", ("$a", active), ("$id", id));
+    }
+
+    public static int CountLowStock()
+    {
+        using var c = Db.Open();
+        return (int)c.Scalar<long>("SELECT COUNT(*) FROM Products WHERE IsActive=1 AND Quantity <= MinQuantity");
+    }
+
+    public static int CountNearExpiry(int days)
+    {
+        using var c = Db.Open();
+        return (int)c.Scalar<long>("SELECT COUNT(*) FROM Products WHERE IsActive=1 AND ExpiryDate IS NOT NULL AND ExpiryDate <= $d",
+            ("$d", Db.ToDbDate(DateTime.Today.AddDays(days))));
+    }
+
+    /// <summary>يولّد باركود داخلي EAN-13 يبدأ بـ 200 (مخصص للاستخدام داخل المحل).</summary>
+    public static string GenerateBarcode()
+    {
+        while (true)
+        {
+            var digits = "200" + Random.Shared.NextInt64(0, 1_000_000_000).ToString("D9", CultureInfo.InvariantCulture);
+            int sum = 0;
+            for (int i = 0; i < 12; i++) sum += (digits[i] - '0') * (i % 2 == 0 ? 1 : 3);
+            var code = digits + ((10 - sum % 10) % 10).ToString(CultureInfo.InvariantCulture);
+            if (!BarcodeExists(code, 0)) return code;
+        }
+    }
+}
+
+public static class InvoiceRepo
+{
+    const string Select = @"SELECT v.*, u.FullName AS UserName FROM Invoices v LEFT JOIN Users u ON u.Id = v.UserId";
+
+    static Invoice Map(SqliteDataReader r) => new()
+    {
+        Id = r.Long("Id"),
+        CreatedAt = r.Date("CreatedAt"),
+        UserId = r.Long("UserId"),
+        UserName = r.Str("UserName"),
+        SubTotal = r.Dec("SubTotal"),
+        Discount = r.Dec("Discount"),
+        TaxPercent = r.Dec("TaxPercent"),
+        TaxAmount = r.Dec("TaxAmount"),
+        Total = r.Dec("Total"),
+        Paid = r.Dec("Paid"),
+        ChangeDue = r.Dec("ChangeDue"),
+        PaymentMethod = r.Str("PaymentMethod"),
+        IsCancelled = r.Bool("IsCancelled"),
+    };
+
+    /// <summary>يحفظ الفاتورة ويخصم الكميات من المخزون في عملية واحدة.</summary>
+    public static long Save(Invoice inv)
+    {
+        using var c = Db.Open();
+        using var tx = c.BeginTransaction();
+
+        tx.Exec(@"INSERT INTO Invoices(CreatedAt,UserId,SubTotal,Discount,TaxPercent,TaxAmount,Total,Paid,ChangeDue,PaymentMethod)
+                  VALUES($d,$u,$sub,$disc,$tp,$ta,$tot,$paid,$chg,$pm)",
+            ("$d", Db.ToDb(inv.CreatedAt)), ("$u", inv.UserId), ("$sub", inv.SubTotal), ("$disc", inv.Discount),
+            ("$tp", inv.TaxPercent), ("$ta", inv.TaxAmount), ("$tot", inv.Total), ("$paid", inv.Paid),
+            ("$chg", inv.ChangeDue), ("$pm", inv.PaymentMethod));
+        var id = tx.Scalar<long>("SELECT last_insert_rowid()");
+
+        foreach (var item in inv.Items)
+        {
+            tx.Exec(@"INSERT INTO InvoiceItems(InvoiceId,ProductId,ProductName,Quantity,UnitPrice,BuyPrice,LineTotal)
+                      VALUES($inv,$p,$n,$q,$price,$buy,$line)",
+                ("$inv", id), ("$p", item.ProductId), ("$n", item.ProductName), ("$q", item.Quantity),
+                ("$price", item.UnitPrice), ("$buy", item.BuyPrice), ("$line", item.LineTotal));
+
+            if (item.ProductId.HasValue)
+                tx.Exec("UPDATE Products SET Quantity = Quantity - $q WHERE Id = $p", ("$q", item.Quantity), ("$p", item.ProductId));
+        }
+
+        tx.Commit();
+        return id;
+    }
+
+    public static Invoice Get(long id)
+    {
+        using var c = Db.Open();
+        var inv = c.Query(Select + " WHERE v.Id = $id", Map, ("$id", id)).FirstOrDefault();
+        if (inv == null) return null;
+        inv.Items = c.Query("SELECT * FROM InvoiceItems WHERE InvoiceId = $id ORDER BY Id", r => new InvoiceItem
+        {
+            ProductId = r.LongN("ProductId"),
+            ProductName = r.Str("ProductName"),
+            Quantity = r.Dec("Quantity"),
+            UnitPrice = r.Dec("UnitPrice"),
+            BuyPrice = r.Dec("BuyPrice"),
+            LineTotal = r.Dec("LineTotal"),
+        }, ("$id", id));
+        return inv;
+    }
+
+    public static List<Invoice> List(DateTime from, DateTime to, long? userId)
+    {
+        using var c = Db.Open();
+        return c.Query(Select + @"
+            WHERE v.CreatedAt BETWEEN $f AND $t AND ($u IS NULL OR v.UserId = $u)
+            ORDER BY v.Id DESC", Map,
+            ("$f", Db.ToDb(from.Date)), ("$t", Db.ToDb(to.Date.AddDays(1).AddSeconds(-1))), ("$u", userId));
+    }
+
+    /// <summary>يلغي الفاتورة ويرجع الكميات إلى المخزون.</summary>
+    public static void Cancel(long id, long byUserId)
+    {
+        using var c = Db.Open();
+        using var tx = c.BeginTransaction();
+        if (tx.Scalar<long>("SELECT IsCancelled FROM Invoices WHERE Id=$id", ("$id", id)) == 1)
+            throw new InvalidOperationException("الفاتورة ملغاة بالفعل.");
+
+        tx.Exec("UPDATE Invoices SET IsCancelled=1, CancelledBy=$u, CancelledAt=$d WHERE Id=$id",
+            ("$u", byUserId), ("$d", Db.Now()), ("$id", id));
+        tx.Exec(@"UPDATE Products SET Quantity = Quantity +
+                    (SELECT IFNULL(SUM(i.Quantity),0) FROM InvoiceItems i WHERE i.InvoiceId=$id AND i.ProductId=Products.Id)
+                  WHERE Id IN (SELECT ProductId FROM InvoiceItems WHERE InvoiceId=$id AND ProductId IS NOT NULL)", ("$id", id));
+        tx.Commit();
+    }
+}
+
+public class SalesSummary
+{
+    public long InvoiceCount { get; set; }
+    public decimal SubTotal { get; set; }
+    public decimal Discount { get; set; }
+    public decimal Tax { get; set; }
+    public decimal Total { get; set; }
+    public decimal Cost { get; set; }
+    public decimal NetSales => SubTotal - Discount;
+    public decimal Profit => NetSales - Cost;
+}
+
+public static class ReportRepo
+{
+    static (string, object)[] Range(DateTime from, DateTime to) => new (string, object)[]
+    {
+        ("$f", Db.ToDb(from.Date)), ("$t", Db.ToDb(to.Date.AddDays(1).AddSeconds(-1))),
+    };
+
+    const string InRange = "v.IsCancelled = 0 AND v.CreatedAt BETWEEN $f AND $t";
+
+    public static SalesSummary Summary(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        var s = c.Query($@"SELECT COUNT(*) AS Cnt, IFNULL(SUM(SubTotal),0) AS Sub, IFNULL(SUM(Discount),0) AS Disc,
+                                  IFNULL(SUM(TaxAmount),0) AS Tax, IFNULL(SUM(Total),0) AS Tot
+                           FROM Invoices v WHERE {InRange}", r => new SalesSummary
+        {
+            InvoiceCount = r.Long("Cnt"),
+            SubTotal = r.Dec("Sub"),
+            Discount = r.Dec("Disc"),
+            Tax = r.Dec("Tax"),
+            Total = r.Dec("Tot"),
+        }, Range(from, to)).First();
+
+        s.Cost = c.Scalar<decimal>($@"SELECT IFNULL(SUM(i.BuyPrice * i.Quantity),0)
+                                      FROM InvoiceItems i JOIN Invoices v ON v.Id = i.InvoiceId WHERE {InRange}", Range(from, to));
+        return s;
+    }
+
+    public static DataTable TopProducts(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Table($@"SELECT i.ProductName AS ""الصنف"", SUM(i.Quantity) * 1.0 AS ""الكمية المباعة"",
+                                 SUM(i.LineTotal) * 1.0 AS ""المبيعات"", SUM(i.LineTotal - i.BuyPrice * i.Quantity) * 1.0 AS ""الربح""
+                          FROM InvoiceItems i JOIN Invoices v ON v.Id = i.InvoiceId
+                          WHERE {InRange}
+                          GROUP BY i.ProductName ORDER BY 3 DESC LIMIT 100", Range(from, to));
+    }
+
+    public static DataTable ByCategory(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Table($@"SELECT IFNULL(cat.Name, 'بدون تصنيف') AS ""التصنيف"", SUM(i.Quantity) * 1.0 AS ""الكمية المباعة"",
+                                 SUM(i.LineTotal) * 1.0 AS ""المبيعات"", SUM(i.LineTotal - i.BuyPrice * i.Quantity) * 1.0 AS ""الربح""
+                          FROM InvoiceItems i
+                          JOIN Invoices v ON v.Id = i.InvoiceId
+                          LEFT JOIN Products p ON p.Id = i.ProductId
+                          LEFT JOIN Categories cat ON cat.Id = p.CategoryId
+                          WHERE {InRange}
+                          GROUP BY 1 ORDER BY 3 DESC", Range(from, to));
+    }
+
+    public static DataTable ByUser(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Table($@"SELECT u.FullName AS ""الكاشير"", COUNT(*) AS ""عدد الفواتير"", SUM(v.Total) * 1.0 AS ""الإجمالي""
+                          FROM Invoices v LEFT JOIN Users u ON u.Id = v.UserId
+                          WHERE {InRange}
+                          GROUP BY v.UserId ORDER BY 3 DESC", Range(from, to));
+    }
+
+    public static DataTable ByPayment(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Table($@"SELECT v.PaymentMethod AS ""طريقة الدفع"", COUNT(*) AS ""عدد الفواتير"", SUM(v.Total) * 1.0 AS ""الإجمالي""
+                          FROM Invoices v WHERE {InRange}
+                          GROUP BY v.PaymentMethod ORDER BY 3 DESC", Range(from, to));
+    }
+
+    public static DataTable LowStock()
+    {
+        using var c = Db.Open();
+        return c.Table(@"SELECT p.Barcode AS ""الباركود"", p.Name AS ""الصنف"", IFNULL(cat.Name,'') AS ""التصنيف"",
+                                p.Quantity * 1.0 AS ""الكمية الحالية"", p.MinQuantity * 1.0 AS ""الحد الأدنى""
+                         FROM Products p LEFT JOIN Categories cat ON cat.Id = p.CategoryId
+                         WHERE p.IsActive = 1 AND p.Quantity <= p.MinQuantity
+                         ORDER BY p.Quantity");
+    }
+
+    public static DataTable NearExpiry(int days)
+    {
+        using var c = Db.Open();
+        return c.Table(@"SELECT p.Barcode AS ""الباركود"", p.Name AS ""الصنف"", p.ExpiryDate AS ""تاريخ الانتهاء"",
+                                p.Quantity * 1.0 AS ""الكمية"",
+                                CASE WHEN p.ExpiryDate < $today THEN 'منتهي' ELSE 'قريب الانتهاء' END AS ""الحالة""
+                         FROM Products p
+                         WHERE p.IsActive = 1 AND p.ExpiryDate IS NOT NULL AND p.ExpiryDate <= $d
+                         ORDER BY p.ExpiryDate",
+            ("$today", Db.ToDbDate(DateTime.Today)), ("$d", Db.ToDbDate(DateTime.Today.AddDays(days))));
+    }
+}
