@@ -44,6 +44,13 @@ public class ReportsForm : Form
         gridUser = AddTab("حسب الكاشير");
         gridPayment = AddTab("طرق الدفع");
         gridReturns = AddTab("المرتجعات");
+        // نقرتان على مرتجع = معاينة إيصاله وطباعته
+        gridReturns.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex < 0 || gridReturns.Rows[e.RowIndex].DataBoundItem is not DataRowView row) return;
+            try { DokkanPOS.Printing.ReceiptPrinter.PrintReturn(Convert.ToInt64(row["رقم المرتجع"]), true, this); }
+            catch (Exception ex) { Ui.Error("تعذرت الطباعة:\n" + ex.Message); }
+        };
         gridExpenses = AddTab("المصروفات حسب النوع");
         gridLow = AddTab("نواقص المخزون");
         gridExpiry = AddTab("الصلاحية (30 يوم)");

@@ -86,7 +86,10 @@ public class ReturnForm : Form
         root.Controls.Add(grid, 0, 2);
         root.Controls.Add(reasonRow, 0, 3);
         root.Controls.Add(lblRefund, 0, 4);
-        root.Controls.Add(Ui.ButtonBar(btnSave, Ui.Button("إغلاق", Ui.Gray, (_, _) => Close())), 0, 5);
+        root.Controls.Add(Ui.ButtonBar(btnSave,
+            Ui.Button("إعادة طباعة مرتجع", Ui.Success, (_, _) => Reprint(false), 170),
+            Ui.Button("معاينة مرتجع", Ui.Teal, (_, _) => Reprint(true), 140),
+            Ui.Button("إغلاق", Ui.Gray, (_, _) => Close())), 0, 5);
         Controls.Add(root);
 
         txtInvoice.KeyDown += (_, e) =>
@@ -224,7 +227,16 @@ public class ReturnForm : Form
         try
         {
             var ret = ReturnRepo.Save(invoice.Id, lines.ToList(), txtReason.Text, Session.CurrentUser.Id);
-            Ui.Info($"تم حفظ المرتجع رقم {ret.Id}.\nرُدّ للعميل: {Ui.Money(ret.Total)}");
+            var msg = $"تم حفظ المرتجع رقم {ret.Id}.\nرُدّ للعميل: {Ui.Money(ret.Total)}";
+            if (AppSettings.Current.AutoPrint)
+            {
+                TryPrint(ret.Id, false);
+                Ui.Info(msg);
+            }
+            else if (Ui.Confirm(msg + "\n\nهل تريد طباعة إيصال المرتجع؟", defaultYes: true))
+            {
+                TryPrint(ret.Id, false);
+            }
             txtReason.Clear();
             LoadInvoice();
         }
@@ -233,6 +245,31 @@ public class ReturnForm : Form
             Ui.Error("تعذر حفظ المرتجع:\n" + ex.Message);
             LoadInvoice();
         }
+    }
+
+    void TryPrint(long returnId, bool preview)
+    {
+        try { DokkanPOS.Printing.ReceiptPrinter.PrintReturn(returnId, preview, this); }
+        catch (Exception ex) { Ui.Error("تعذرت الطباعة:\n" + ex.Message + "\n\nالمرتجع محفوظ ويمكن طباعته لاحقاً بزر \"إعادة طباعة مرتجع\"."); }
+    }
+
+    /// <summary>إعادة طباعة أو معاينة مرتجع سابق برقمه.</summary>
+    void Reprint(bool preview)
+    {
+        string initial = "";
+        if (invoice != null)
+        {
+            var ids = ReturnRepo.IdsForInvoice(invoice.Id);
+            if (ids.Count > 0) initial = ids[^1].ToString(CultureInfo.InvariantCulture);
+        }
+        var text = PromptForm.Ask(this, preview ? "معاينة مرتجع" : "إعادة طباعة مرتجع", "رقم المرتجع", initial);
+        if (text == null) return;
+        if (!long.TryParse(Ui.NormalizeDigits(text), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || ReturnRepo.Get(id) == null)
+        {
+            Ui.Warn("لا يوجد مرتجع بهذا الرقم.\nأرقام المرتجعات تجدها في التقارير ← تبويب \"المرتجعات\".");
+            return;
+        }
+        TryPrint(id, preview);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

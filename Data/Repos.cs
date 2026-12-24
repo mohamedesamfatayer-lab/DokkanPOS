@@ -595,6 +595,49 @@ public static class ReturnRepo
         }, ("$id", invoiceId));
     }
 
+    /// <summary>قراءة مرتجع محفوظ بأصنافه (للطباعة).</summary>
+    public static SaleReturn Get(long returnId)
+    {
+        using var c = Db.Open();
+        var ret = c.Query(@"SELECT r.*, IFNULL(u.FullName,'') AS UserName, v.CreatedAt AS InvoiceDate
+                            FROM Returns r LEFT JOIN Users u ON u.Id = r.UserId LEFT JOIN Invoices v ON v.Id = r.InvoiceId
+                            WHERE r.Id = $id", r => new SaleReturn
+        {
+            Id = r.Long("Id"),
+            InvoiceId = r.Long("InvoiceId"),
+            CreatedAt = r.Date("CreatedAt"),
+            UserId = r.LongN("UserId") ?? 0,
+            UserName = r.Str("UserName"),
+            InvoiceDate = r.Date("InvoiceDate"),
+            SubTotal = r.Dec("SubTotal"),
+            Discount = r.Dec("Discount"),
+            TaxAmount = r.Dec("TaxAmount"),
+            Total = r.Dec("Total"),
+            PaymentMethod = r.Str("PaymentMethod"),
+            Reason = r.Str("Reason"),
+        }, ("$id", returnId)).FirstOrDefault();
+        if (ret == null) return null;
+
+        ret.Lines = c.Query("SELECT * FROM ReturnItems WHERE ReturnId = $id ORDER BY Id", r => new ReturnLine
+        {
+            InvoiceItemId = r.Long("InvoiceItemId"),
+            ProductId = r.LongN("ProductId"),
+            ProductName = r.Str("ProductName"),
+            UnitPrice = r.Dec("UnitPrice"),
+            BuyPrice = r.Dec("BuyPrice"),
+            ReturnQty = r.Dec("Quantity"),
+            Damaged = !r.Bool("Restock"),
+        }, ("$id", returnId));
+        return ret;
+    }
+
+    /// <summary>أرقام مرتجعات فاتورة معينة.</summary>
+    public static List<long> IdsForInvoice(long invoiceId)
+    {
+        using var c = Db.Open();
+        return c.Query("SELECT Id FROM Returns WHERE InvoiceId=$id ORDER BY Id", r => r.Long("Id"), ("$id", invoiceId));
+    }
+
     public static decimal ReturnedTotal(long invoiceId)
     {
         using var c = Db.Open();

@@ -36,9 +36,21 @@ public static class ReceiptPrinter
         Run(inv, settings, preview, owner);
     }
 
-    static void Run(Invoice inv, AppSettings s, bool preview, IWin32Window owner)
+    static void Run(Invoice inv, AppSettings s, bool preview, IWin32Window owner) =>
+        Run(inv.Id == 0 ? "فاتورة تجريبية" : $"فاتورة {inv.Id}", 520 + inv.Items.Count * 45,
+            (g, w) => Draw(g, w, inv, s), s, preview, owner);
+
+    /// <summary>طباعة إيصال مرتجع.</summary>
+    public static void PrintReturn(long returnId, bool preview = false, IWin32Window owner = null)
     {
-        using var doc = new PrintDocument { DocumentName = inv.Id == 0 ? "فاتورة تجريبية" : $"فاتورة {inv.Id}" };
+        var ret = ReturnRepo.Get(returnId) ?? throw new InvalidOperationException("المرتجع غير موجود.");
+        var s = AppSettings.Current;
+        Run($"مرتجع {ret.Id}", 600 + ret.Lines.Count * 45, (g, w) => DrawReturn(g, w, ret, s), s, preview, owner);
+    }
+
+    static void Run(string docName, int height, Action<Graphics, float> draw, AppSettings s, bool preview, IWin32Window owner)
+    {
+        using var doc = new PrintDocument { DocumentName = docName };
 
         if (!string.IsNullOrWhiteSpace(s.PrinterName))
         {
@@ -53,14 +65,13 @@ public static class ReceiptPrinter
 
         // المقاسات بوحدة 1/100 بوصة
         int width = (int)Math.Round(s.PaperWidthMm / 25.4 * 100);
-        int height = 520 + inv.Items.Count * 45;
         doc.DefaultPageSettings.PaperSize = new PaperSize("Receipt", width, height);
         doc.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
         doc.PrintPage += (_, e) =>
         {
             float printable = e.PageSettings.PrintableArea.Width;
             float pageWidth = printable > 0 ? Math.Min(printable, e.PageBounds.Width) : e.PageBounds.Width;
-            Draw(e.Graphics, pageWidth, inv, s);
+            draw(e.Graphics, pageWidth);
             e.HasMorePages = false;
         };
 
@@ -138,10 +149,12 @@ public static class ReceiptPrinter
         float wName = w * 0.44f, wQty = w * 0.14f, wPrice = w * 0.20f, wTotal = w - wName - wQty - wPrice;
         float xName = x + w - wName, xQty = xName - wQty, xPrice = xQty - wPrice, xTotal = x;
 
-        float hh = Text("الصنف", fBold, right, y, xName, wName);
-        Text("الكمية", fBold, center, y, xQty, wQty);
-        Text("السعر", fBold, center, y, xPrice, wPrice);
-        Text("الإجمالي", fBold, center, y, xTotal, wTotal);
+        // على الورق 58 مم نصغّر خط العناوين حتى لا تنكسر الكلمات
+        using var fHead = new Font("Tahoma", w < 250 ? 6.5f : 8, FontStyle.Bold);
+        float hh = Text("الصنف", fHead, right, y, xName, wName);
+        Text("الكمية", fHead, center, y, xQty, wQty);
+        Text("السعر", fHead, center, y, xPrice, wPrice);
+        Text("الإجمالي", fHead, center, y, xTotal, wTotal);
         y += hh;
         Line();
 
@@ -171,6 +184,114 @@ public static class ReceiptPrinter
         }
         Line();
 
+        if (!string.IsNullOrWhiteSpace(s.ReceiptFooter)) y += Text(s.ReceiptFooter, fNormal, center, y, x, w);
+    }
+
+    static void DrawReturn(Graphics g, float pageWidth, SaleReturn ret, AppSettings s)
+    {
+        const float margin = 6;
+        float x = margin;
+        float w = pageWidth - margin * 2;
+        float y = 4;
+
+        using var fTitle = new Font("Tahoma", 11, FontStyle.Bold);
+        using var fBold = new Font("Tahoma", 8, FontStyle.Bold);
+        using var fNormal = new Font("Tahoma", 8);
+        using var fSmall = new Font("Tahoma", 7);
+        using var fTotal = new Font("Tahoma", 10, FontStyle.Bold);
+        using var dash = new Pen(Color.Black, 1) { DashStyle = DashStyle.Dash };
+        using var box = new Pen(Color.Black, 1.5f);
+
+        using var center = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
+        using var right = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Near };
+        using var left = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Far };
+
+        float Text(string text, Font font, StringFormat sf, float top, float left0, float width)
+        {
+            var size = g.MeasureString(text, font, (int)Math.Max(1, width), sf);
+            g.DrawString(text, font, Brushes.Black, new RectangleF(left0, top, width, size.Height + 1), sf);
+            return size.Height;
+        }
+
+        void Line()
+        {
+            y += 3;
+            g.DrawLine(dash, x, y, x + w, y);
+            y += 4;
+        }
+
+        void Row(string label, string value, Font font)
+        {
+            float h1 = Text(label, font, right, y, x + w * 0.45f, w * 0.55f);
+            float h2 = Text(value, font, left, y, x, w * 0.45f);
+            y += Math.Max(h1, h2);
+        }
+
+        string M(decimal v) => v.ToString("N2", CultureInfo.InvariantCulture);
+        string D(DateTime d) => d.ToString("yyyy/MM/dd  HH:mm", CultureInfo.InvariantCulture);
+
+        // ===== الرأس =====
+        y += Text(s.ShopName ?? "", fTitle, center, y, x, w);
+        if (!string.IsNullOrWhiteSpace(s.ShopAddress)) y += Text(s.ShopAddress, fSmall, center, y, x, w);
+        if (!string.IsNullOrWhiteSpace(s.ShopPhone)) y += Text("هاتف: " + s.ShopPhone, fSmall, center, y, x, w);
+        Line();
+
+        // عنوان واضح داخل إطار حتى لا يُخلط بفاتورة بيع
+        y += 2;
+        float th = g.MeasureString("إيصال مرتجع", fTitle).Height;
+        g.DrawRectangle(box, x + w * 0.2f, y, w * 0.6f, th + 4);
+        Text("إيصال مرتجع", fTitle, center, y + 2, x, w);
+        y += th + 8;
+
+        y += Text($"رقم المرتجع: {ret.Id}", fBold, right, y, x, w);
+        y += Text($"من فاتورة رقم: {ret.InvoiceId}" + (ret.InvoiceDate > DateTime.MinValue ? $"  ({ret.InvoiceDate.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)})" : ""), fNormal, right, y, x, w);
+        y += Text("تاريخ المرتجع: " + D(ret.CreatedAt), fNormal, right, y, x, w);
+        y += Text("بواسطة: " + (ret.UserName ?? ""), fNormal, right, y, x, w);
+        Line();
+
+        // ===== الأصناف المرتجعة =====
+        float wName = w * 0.44f, wQty = w * 0.14f, wPrice = w * 0.20f, wTotal = w - wName - wQty - wPrice;
+        float xName = x + w - wName, xQty = xName - wQty, xPrice = xQty - wPrice, xTotal = x;
+
+        // على الورق 58 مم نصغّر خط العناوين حتى لا تنكسر الكلمات
+        using var fHead = new Font("Tahoma", w < 250 ? 6.5f : 8, FontStyle.Bold);
+        float hh = Text("الصنف", fHead, right, y, xName, wName);
+        Text("الكمية", fHead, center, y, xQty, wQty);
+        Text("السعر", fHead, center, y, xPrice, wPrice);
+        Text("الإجمالي", fHead, center, y, xTotal, wTotal);
+        y += hh;
+        Line();
+
+        foreach (var l in ret.Lines)
+        {
+            float h = Text(l.ProductName + (l.Damaged ? " (تالف)" : ""), fNormal, right, y, xName, wName);
+            Text(Ui.Qty(l.ReturnQty), fNormal, center, y, xQty, wQty);
+            Text(M(l.UnitPrice), fNormal, center, y, xPrice, wPrice);
+            Text(M(l.LineTotal), fNormal, center, y, xTotal, wTotal);
+            y += h + 2;
+        }
+        Line();
+
+        // ===== المبالغ =====
+        Row("عدد الأصناف:", ret.Lines.Count.ToString(CultureInfo.InvariantCulture), fNormal);
+        Row("قيمة الأصناف:", M(ret.SubTotal), fNormal);
+        if (ret.Discount > 0) Row("حصتها من خصم الفاتورة:", "- " + M(ret.Discount), fNormal);
+        if (ret.TaxAmount > 0) Row("الضريبة المستردة:", "+ " + M(ret.TaxAmount), fNormal);
+        y += 2;
+        Row("المبلغ المردود:", M(ret.Total) + " " + Ui.Currency, fTotal);
+        Row("طريقة الرد:", ret.PaymentMethod ?? "", fNormal);
+        if (!string.IsNullOrWhiteSpace(ret.Reason))
+        {
+            y += 2;
+            y += Text("السبب: " + ret.Reason, fNormal, right, y, x, w);
+        }
+        Line();
+
+        y += 6;
+        y += Text("توقيع العميل: ............................", fNormal, right, y, x, w);
+        y += 6;
+        y += Text("توقيع الكاشير: ...........................", fNormal, right, y, x, w);
+        Line();
         if (!string.IsNullOrWhiteSpace(s.ReceiptFooter)) y += Text(s.ReceiptFooter, fNormal, center, y, x, w);
     }
 }

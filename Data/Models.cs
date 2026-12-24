@@ -130,6 +130,8 @@ public class SaleReturn
     public decimal Total { get; set; }
     public string PaymentMethod { get; set; }
     public string Reason { get; set; }
+    public string UserName { get; set; }
+    public DateTime InvoiceDate { get; set; }
     public List<ReturnLine> Lines { get; set; } = new();
 }
 
