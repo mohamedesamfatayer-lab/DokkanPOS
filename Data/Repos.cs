@@ -332,6 +332,9 @@ public class SalesSummary
     public decimal Cost { get; set; }
     public decimal NetSales => SubTotal - Discount;
     public decimal Profit => NetSales - Cost;
+    public decimal Expenses { get; set; }
+    /// <summary>صافي الربح بعد خصم المصروفات.</summary>
+    public decimal NetProfit => Profit - Expenses;
 }
 
 public static class ReportRepo
@@ -359,6 +362,7 @@ public static class ReportRepo
 
         s.Cost = c.Scalar<decimal>($@"SELECT IFNULL(SUM(i.BuyPrice * i.Quantity),0)
                                       FROM InvoiceItems i JOIN Invoices v ON v.Id = i.InvoiceId WHERE {InRange}", Range(from, to));
+        s.Expenses = ExpenseRepo.Total(from, to);
         return s;
     }
 
@@ -402,6 +406,15 @@ public static class ReportRepo
                           GROUP BY v.PaymentMethod ORDER BY 3 DESC", Range(from, to));
     }
 
+    public static DataTable ExpensesByCategory(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Table(@"SELECT Category AS ""نوع المصروف"", COUNT(*) AS ""عدد المرات"", SUM(Amount) * 1.0 AS ""الإجمالي""
+                         FROM Expenses WHERE ExpenseDate BETWEEN $f AND $t
+                         GROUP BY Category ORDER BY 3 DESC",
+            ("$f", Db.ToDbDate(from.Date)), ("$t", Db.ToDbDate(to.Date)));
+    }
+
     public static DataTable LowStock()
     {
         using var c = Db.Open();
@@ -422,5 +435,74 @@ public static class ReportRepo
                          WHERE p.IsActive = 1 AND p.ExpiryDate IS NOT NULL AND p.ExpiryDate <= $d
                          ORDER BY p.ExpiryDate",
             ("$today", Db.ToDbDate(DateTime.Today)), ("$d", Db.ToDbDate(DateTime.Today.AddDays(days))));
+    }
+}
+
+public static class ExpenseRepo
+{
+    const string Select = @"SELECT e.Id, e.ExpenseDate, e.Category, e.Amount, e.Notes, e.UserId, IFNULL(u.FullName,'') AS UserName
+                            FROM Expenses e LEFT JOIN Users u ON u.Id = e.UserId";
+
+    static Expense Map(SqliteDataReader r) => new()
+    {
+        Id = r.Long("Id"),
+        Date = r.DateOnlyN("ExpenseDate") ?? DateTime.Today,
+        Category = r.Str("Category"),
+        Amount = r.Dec("Amount"),
+        Notes = r.Str("Notes"),
+        UserId = r.LongN("UserId"),
+        UserName = r.Str("UserName"),
+    };
+
+    static (string, object)[] Range(DateTime from, DateTime to) => new (string, object)[]
+    {
+        ("$f", Db.ToDbDate(from.Date)), ("$t", Db.ToDbDate(to.Date)),
+    };
+
+    public static List<Expense> List(DateTime from, DateTime to, string category = null)
+    {
+        using var c = Db.Open();
+        var ps = Range(from, to).Append(("$cat", (object)(string.IsNullOrEmpty(category) ? null : category))).ToArray();
+        return c.Query(Select + @" WHERE e.ExpenseDate BETWEEN $f AND $t AND ($cat IS NULL OR e.Category = $cat)
+                                   ORDER BY e.ExpenseDate DESC, e.Id DESC", Map, ps);
+    }
+
+    public static decimal Total(DateTime from, DateTime to)
+    {
+        using var c = Db.Open();
+        return c.Scalar<decimal>("SELECT IFNULL(SUM(Amount),0) FROM Expenses WHERE ExpenseDate BETWEEN $f AND $t", Range(from, to));
+    }
+
+    /// <summary>الأنواع المقترحة + أي نوع استُخدم سابقاً.</summary>
+    public static List<string> Categories()
+    {
+        using var c = Db.Open();
+        var used = c.Query("SELECT DISTINCT Category FROM Expenses ORDER BY Category", r => r.Str("Category"));
+        return Expense.SuggestedCategories.Concat(used).Distinct().ToList();
+    }
+
+    static (string, object)[] Params(Expense e) => new (string, object)[]
+    {
+        ("$id", e.Id), ("$d", Db.ToDbDate(e.Date)), ("$cat", e.Category), ("$amt", e.Amount),
+        ("$notes", string.IsNullOrWhiteSpace(e.Notes) ? null : e.Notes.Trim()), ("$u", e.UserId), ("$now", Db.Now()),
+    };
+
+    public static void Insert(Expense e)
+    {
+        using var c = Db.Open();
+        c.Exec(@"INSERT INTO Expenses(ExpenseDate,Category,Amount,Notes,UserId,CreatedAt)
+                 VALUES($d,$cat,$amt,$notes,$u,$now)", Params(e));
+    }
+
+    public static void Update(Expense e)
+    {
+        using var c = Db.Open();
+        c.Exec("UPDATE Expenses SET ExpenseDate=$d, Category=$cat, Amount=$amt, Notes=$notes WHERE Id=$id", Params(e));
+    }
+
+    public static void Delete(long id)
+    {
+        using var c = Db.Open();
+        c.Exec("DELETE FROM Expenses WHERE Id=$id", ("$id", id));
     }
 }

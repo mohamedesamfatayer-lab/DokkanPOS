@@ -96,3 +96,22 @@ public static class PaymentMethods
     public const string Cash = "نقدي";
     public static readonly string[] All = { Cash, "فيزا", "إنستاباي / محفظة" };
 }
+
+public class Expense
+{
+    public long Id { get; set; }
+    public DateTime Date { get; set; }
+    public string Category { get; set; }
+    public decimal Amount { get; set; }
+    public string Notes { get; set; }
+    public long? UserId { get; set; }
+    public string UserName { get; set; }
+    public string DateText => Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+
+    /// <summary>أنواع مقترحة تظهر في القائمة (ويمكن كتابة أي نوع آخر).</summary>
+    public static readonly string[] SuggestedCategories =
+    {
+        "إيجار", "كهرباء", "مياه", "إنترنت وتليفون", "مرتبات", "نقل ومواصلات",
+        "صيانة", "أكياس وأدوات تغليف", "ضرائب ورسوم", "نثريات", "أخرى",
+    };
+}

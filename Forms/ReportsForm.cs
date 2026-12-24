@@ -6,7 +6,7 @@ public class ReportsForm : Form
     readonly DateTimePicker dtpTo;
     readonly FlowLayoutPanel cards;
     readonly TabControl tabs;
-    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridLow, gridExpiry;
+    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridExpenses, gridLow, gridExpiry;
 
     public ReportsForm()
     {
@@ -43,6 +43,7 @@ public class ReportsForm : Form
         gridCategory = AddTab("حسب التصنيف");
         gridUser = AddTab("حسب الكاشير");
         gridPayment = AddTab("طرق الدفع");
+        gridExpenses = AddTab("المصروفات حسب النوع");
         gridLow = AddTab("نواقص المخزون");
         gridExpiry = AddTab("الصلاحية (30 يوم)");
 
@@ -96,20 +97,23 @@ public class ReportsForm : Form
         AddCard("الضريبة المحصلة", Ui.Money(s.Tax), Ui.Purple);
         AddCard("إجمالي المحصّل", Ui.Money(s.Total), Ui.Dark);
         AddCard("تكلفة البضاعة", Ui.Money(s.Cost), Ui.Gray);
-        AddCard("صافي الربح", Ui.Money(s.Profit), s.Profit >= 0 ? Ui.Success : Ui.Danger);
+        AddCard("ربح المبيعات", Ui.Money(s.Profit), s.Profit >= 0 ? Ui.Success : Ui.Danger);
+        AddCard("المصروفات", Ui.Money(s.Expenses), Ui.Danger);
+        AddCard("صافي الربح بعد المصروفات", Ui.Money(s.NetProfit), s.NetProfit >= 0 ? Color.FromArgb(27, 94, 32) : Color.FromArgb(183, 28, 28), wide: true);
         cards.ResumeLayout();
 
         gridTop.DataSource = ReportRepo.TopProducts(from, to);
         gridCategory.DataSource = ReportRepo.ByCategory(from, to);
         gridUser.DataSource = ReportRepo.ByUser(from, to);
         gridPayment.DataSource = ReportRepo.ByPayment(from, to);
+        gridExpenses.DataSource = ReportRepo.ExpensesByCategory(from, to);
         gridLow.DataSource = ReportRepo.LowStock();
         gridExpiry.DataSource = ReportRepo.NearExpiry(30);
     }
 
-    void AddCard(string title, string value, Color color)
+    void AddCard(string title, string value, Color color, bool wide = false)
     {
-        var card = new TableLayoutPanel { Size = new Size(170, 78), BackColor = color, Margin = new Padding(5), ColumnCount = 1, RowCount = 2 };
+        var card = new TableLayoutPanel { Size = new Size(wide ? 250 : 170, 78), BackColor = color, Margin = new Padding(5), ColumnCount = 1, RowCount = 2 };
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         card.Controls.Add(new Label { Text = title, ForeColor = Color.Gainsboro, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter }, 0, 0);

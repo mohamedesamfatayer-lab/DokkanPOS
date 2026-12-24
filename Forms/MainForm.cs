@@ -35,6 +35,7 @@ public class MainForm : Form
         AddTile(tiles, "الأصناف\nوالمخزون", Ui.Primary, Perm.ManageProducts, () => Open(new ProductsForm()));
         AddTile(tiles, "التصنيفات", Ui.Teal, Perm.ManageProducts, () => Open(new CategoriesForm()));
         AddTile(tiles, "الفواتير\nالسابقة", Ui.Purple, Perm.ViewInvoices, () => Open(new InvoicesForm()));
+        AddTile(tiles, "المصروفات", Color.FromArgb(173, 20, 87), Perm.ManageExpenses, () => Open(new ExpensesForm()));
         AddTile(tiles, "التقارير\nوالأرباح", Ui.Warning, Perm.ViewReports, () => Open(new ReportsForm()));
         AddTile(tiles, "المستخدمين\nوالصلاحيات", Ui.Dark, Perm.ManageUsers, () => Open(new UsersForm()));
         AddTile(tiles, "الإعدادات", Ui.Gray, Perm.ManageSettings, () => Open(new SettingsForm()));

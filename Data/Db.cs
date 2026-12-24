@@ -163,6 +163,17 @@ CREATE TABLE IF NOT EXISTS Settings(
     Value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS Expenses(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ExpenseDate TEXT NOT NULL,
+    Category TEXT NOT NULL,
+    Amount REAL NOT NULL,
+    Notes TEXT,
+    UserId INTEGER REFERENCES Users(Id),
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS IX_Expenses_Date ON Expenses(ExpenseDate);
 CREATE INDEX IF NOT EXISTS IX_Invoices_CreatedAt ON Invoices(CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_InvoiceItems_InvoiceId ON InvoiceItems(InvoiceId);
 CREATE INDEX IF NOT EXISTS IX_Products_Name ON Products(Name);
