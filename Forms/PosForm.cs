@@ -8,7 +8,7 @@ public class PosForm : Form
     readonly BindingList<CartItem> cart = new();
 
     readonly TextBox txtSearch;
-    readonly NumericUpDown numQty;
+    readonly TextBox txtQty;
     readonly DataGridView grid;
     readonly Label lblTotal;
     readonly Label lblSubTotal;
@@ -19,6 +19,14 @@ public class PosForm : Form
     readonly NumericUpDown numTax;
     readonly ComboBox cmbPayment;
     readonly TextBox txtPaid;
+    readonly ComboBox cmbCategory;
+    readonly ComboBox cmbProduct;
+
+    const string CategoryPlaceholder = "— اختر التصنيف —";
+    const string AllCategories = "كل التصنيفات";
+    List<Product> categoryProducts = new();
+    bool fillingProducts;   // تعديل القائمة برمجياً (لا تُضاف أصناف أثناءه)
+    bool navigatingProducts; // التنقل بالأسهم داخل القائمة (لا يضيف الصنف)
 
     decimal subTotal, discount, taxAmount, total;
 
@@ -33,10 +41,11 @@ public class PosForm : Form
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 410));
 
         // ================= منطقة الأصناف =================
-        var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0, 0, 8, 0) };
+        var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0, 0, 8, 0) };
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
 
         var searchBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, AutoSize = true, BackColor = Color.White, Padding = new Padding(8) };
         searchBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -46,18 +55,38 @@ public class PosForm : Form
         searchBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         txtSearch = new TextBox { Dock = DockStyle.Fill, Font = Ui.BigFont, Margin = new Padding(4, 6, 4, 4) };
-        numQty = Ui.Number(100_000, 3);
-        numQty.Value = 1;
-        numQty.Font = Ui.BigFont;
-        numQty.Dock = DockStyle.Fill;
-        numQty.Margin = new Padding(4, 6, 4, 4);
+        // حقل الكمية يبدأ فارغاً ويُمسح بعد كل إضافة (الفارغ = 1)
+        txtQty = new TextBox { Font = Ui.BigFont, Dock = DockStyle.Fill, Margin = new Padding(4, 6, 4, 4), TextAlign = HorizontalAlignment.Center, PlaceholderText = "1" };
         var btnAdd = Ui.Button("إضافة", Ui.Primary, (_, _) => AddFromSearch(), 100);
 
         searchBar.Controls.Add(Ui.Label("الباركود أو اسم الصنف (F2):", Ui.BoldFont), 0, 0);
         searchBar.Controls.Add(txtSearch, 1, 0);
         searchBar.Controls.Add(Ui.Label("الكمية:", Ui.BoldFont), 2, 0);
-        searchBar.Controls.Add(numQty, 3, 0);
+        searchBar.Controls.Add(txtQty, 3, 0);
         searchBar.Controls.Add(btnAdd, 4, 0);
+
+        // اختيار من التصنيف: قائمة التصنيفات ثم قائمة منسدلة بأصنافه مع بحث
+        var catBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, AutoSize = true, BackColor = Color.White, Padding = new Padding(8, 0, 8, 8), Margin = new Padding(3, 0, 3, 3) };
+        catBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        catBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
+        catBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        catBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        catBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        cmbCategory = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Font = Ui.BigFont, Margin = new Padding(4, 6, 4, 4), MaxDropDownItems = 15 };
+        cmbCategory.Items.Add(CategoryPlaceholder);
+        foreach (var c in CategoryRepo.GetAll()) cmbCategory.Items.Add(c);
+        cmbCategory.Items.Add(AllCategories);
+        cmbCategory.SelectedIndex = 0;
+
+        cmbProduct = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Font = Ui.BigFont, Margin = new Padding(4, 6, 4, 4), MaxDropDownItems = 15, Enabled = false };
+        var btnAddPicked = Ui.Button("إضافة", Ui.Primary, (_, _) => AddFromCategoryList(), 100);
+
+        catBar.Controls.Add(Ui.Label("التصنيف:", Ui.BoldFont), 0, 0);
+        catBar.Controls.Add(cmbCategory, 1, 0);
+        catBar.Controls.Add(Ui.Label("الصنف (اكتب للبحث):", Ui.BoldFont), 2, 0);
+        catBar.Controls.Add(cmbProduct, 3, 0);
+        catBar.Controls.Add(btnAddPicked, 4, 0);
 
         grid = Ui.Grid();
         grid.ReadOnly = false;
@@ -76,15 +105,16 @@ public class PosForm : Form
         lblCount = new Label
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
+            AutoSize = false,
             ForeColor = Ui.Gray,
             Padding = new Padding(4, 6, 4, 0),
-            Text = "اختصارات:  F2 بحث  |  F3 الخصم  |  F4 المبلغ المدفوع  |  F8 أو Delete حذف الصنف  |  F5 فاتورة جديدة  |  F12 إتمام البيع",
+            Text = "اختصارات:  F2 بحث  |  F6 التصنيف  |  F7 قائمة الأصناف  |  F3 الخصم  |  F4 المبلغ المدفوع  |  F8 أو Delete حذف الصنف  |  F5 فاتورة جديدة  |  F12 إتمام البيع",
         };
 
         left.Controls.Add(searchBar, 0, 0);
-        left.Controls.Add(grid, 0, 1);
-        left.Controls.Add(lblCount, 0, 2);
+        left.Controls.Add(catBar, 0, 1);
+        left.Controls.Add(grid, 0, 2);
+        left.Controls.Add(lblCount, 0, 3);
 
         // ================= لوحة الحساب =================
         var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Color.White, Margin = Padding.Empty };
@@ -136,7 +166,7 @@ public class PosForm : Form
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddFromSearch(); }
             else if (e.KeyCode == Keys.Down && grid.Rows.Count > 0) { e.SuppressKeyPress = true; grid.Focus(); }
         };
-        numQty.KeyDown += (_, e) =>
+        txtQty.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; txtSearch.Focus(); }
         };
@@ -153,6 +183,41 @@ public class PosForm : Form
         {
             e.ThrowException = false;
             Ui.Warn("الكمية غير صحيحة. اكتب رقماً مثل 1 أو 2.5");
+        };
+
+        cmbCategory.SelectedIndexChanged += (_, _) => LoadCategoryProducts();
+        // بعد اختيار التصنيف (بالماوس أو Enter) تُفتح قائمة أصنافه مباشرة
+        cmbCategory.DropDownClosed += (_, _) => BeginInvoke(new Action(OpenProductList));
+        cmbCategory.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenProductList(); }
+        };
+        cmbProduct.TextUpdate += (_, _) => FilterProducts();
+        cmbProduct.KeyDown += (_, e) =>
+        {
+            navigatingProducts = e.KeyCode is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End;
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                BeginInvoke(new Action(AddFromCategoryList));
+            }
+        };
+        cmbProduct.KeyUp += (_, _) => navigatingProducts = false;
+        // الاختيار بالماوس من القائمة يضيف الصنف مباشرة
+        cmbProduct.SelectionChangeCommitted += (_, _) =>
+        {
+            if (fillingProducts || navigatingProducts) return;
+            BeginInvoke(new Action(AddFromCategoryList));
+        };
+        // منع تغيير الصنف بعجلة الماوس بالخطأ
+        cmbProduct.MouseWheel += (_, e) =>
+        {
+            if (!cmbProduct.DroppedDown && e is HandledMouseEventArgs h) h.Handled = true;
+        };
+        cmbCategory.MouseWheel += (_, e) =>
+        {
+            if (!cmbCategory.DroppedDown && e is HandledMouseEventArgs h) h.Handled = true;
         };
 
         numDiscount.ValueChanged += (_, _) => Recalc();
@@ -191,7 +256,7 @@ public class PosForm : Form
         var text = Ui.NormalizeDigits(txtSearch.Text.Trim());
         if (text.Length == 0) return;
 
-        var qty = numQty.Value <= 0 ? 1 : numQty.Value;
+        if (!TryReadQty(out var qty)) return;
         var product = ProductRepo.GetByBarcode(text);
         if (product == null)
         {
@@ -216,8 +281,140 @@ public class PosForm : Form
 
         if (product != null) AddProduct(product, qty);
         txtSearch.Clear();
-        numQty.Value = 1;
+        txtQty.Clear();
         txtSearch.Focus();
+    }
+
+    /// <summary>قراءة الكمية المكتوبة؛ إن كان الحقل فارغاً تكون 1.</summary>
+    bool TryReadQty(out decimal qty)
+    {
+        var text = txtQty.Text.Trim();
+        if (text.Length == 0) { qty = 1; return true; }
+        if (Ui.TryParseDecimal(text, out qty) && qty > 0 && qty <= 100_000) return true;
+        Ui.Warn("الكمية غير صحيحة. اكتب رقماً أكبر من صفر مثل 1 أو 2.5");
+        txtQty.Focus();
+        txtQty.SelectAll();
+        return false;
+    }
+
+    // ================= الاختيار من التصنيف =================
+    sealed class ProductItem
+    {
+        public readonly Product Product;
+        public ProductItem(Product p) => Product = p;
+        public override string ToString() =>
+            $"{Product.Name}   —   {Product.SellPrice.ToString("N2", CultureInfo.InvariantCulture)} ج.م   (المتاح {Ui.Qty(Product.Quantity)})";
+    }
+
+    void LoadCategoryProducts()
+    {
+        long? catId = cmbCategory.SelectedItem is Category c ? c.Id : null;
+        bool all = Equals(cmbCategory.SelectedItem, AllCategories);
+        categoryProducts = catId != null || all
+            ? ProductRepo.Search("", catId, includeInactive: false)
+            : new List<Product>();
+
+        SetProductItems(categoryProducts);
+        cmbProduct.Text = "";
+        cmbProduct.Enabled = categoryProducts.Count > 0;
+    }
+
+    void OpenProductList()
+    {
+        if (categoryProducts.Count == 0)
+        {
+            if (cmbCategory.SelectedIndex > 0) Ui.Info("لا توجد أصناف في هذا التصنيف.");
+            return;
+        }
+        cmbProduct.Focus();
+        cmbProduct.DroppedDown = true;
+        Cursor.Current = Cursors.Default;
+    }
+
+    void SetProductItems(IEnumerable<Product> products)
+    {
+        fillingProducts = true;
+        try
+        {
+            cmbProduct.BeginUpdate();
+            cmbProduct.Items.Clear();
+            cmbProduct.Items.AddRange(products.Select(p => (object)new ProductItem(p)).ToArray());
+            cmbProduct.EndUpdate();
+        }
+        finally { fillingProducts = false; }
+    }
+
+    /// <summary>توحيد الحروف العربية للبحث (أ إ آ = ا، ة = ه، ى = ي، بدون تشكيل).</summary>
+    static string SearchKey(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in Ui.NormalizeDigits(s).ToLowerInvariant())
+        {
+            if (ch >= '\u064B' && ch <= '\u0652') continue; // التشكيل
+            sb.Append(ch switch
+            {
+                'أ' or 'إ' or 'آ' => 'ا',
+                'ة' => 'ه',
+                'ى' => 'ي',
+                'ـ' => '\0',
+                _ => ch,
+            });
+        }
+        return sb.ToString().Replace("\0", "");
+    }
+
+    static bool Matches(Product p, string[] words) =>
+        words.All(w => SearchKey(p.Name).Contains(w) || (p.Barcode ?? "").Contains(w));
+
+    void FilterProducts()
+    {
+        var typed = cmbProduct.Text;
+        var words = SearchKey(typed).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var matches = words.Length == 0 ? categoryProducts : categoryProducts.Where(p => Matches(p, words)).ToList();
+
+        SetProductItems(matches);
+        fillingProducts = true;
+        try
+        {
+            cmbProduct.DroppedDown = matches.Count > 0;
+            cmbProduct.Text = typed;
+            cmbProduct.SelectionStart = typed.Length;
+            cmbProduct.SelectionLength = 0;
+        }
+        finally { fillingProducts = false; }
+        Cursor.Current = Cursors.Default;
+    }
+
+    void AddFromCategoryList()
+    {
+        if (!cmbProduct.Enabled) return;
+        Product product = (cmbProduct.SelectedItem as ProductItem)?.Product;
+        if (product == null)
+        {
+            // لم يُحدَّد صنف: إن كان البحث يطابق صنفاً واحداً فقط نضيفه
+            var words = SearchKey(cmbProduct.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0) { cmbProduct.DroppedDown = true; Cursor.Current = Cursors.Default; return; }
+            var matches = categoryProducts.Where(p => Matches(p, words)).ToList();
+            if (matches.Count == 1) product = matches[0];
+            else
+            {
+                Ui.Warn(matches.Count == 0 ? "لا يوجد صنف مطابق في هذا التصنيف." : "اختر الصنف من القائمة.");
+                cmbProduct.Focus();
+                if (matches.Count > 0) { cmbProduct.DroppedDown = true; Cursor.Current = Cursors.Default; }
+                return;
+            }
+        }
+
+        if (!TryReadQty(out var qty)) return;
+        AddProduct(product, qty);
+        txtQty.Clear();
+
+        // تجهيز القائمة لاختيار صنف آخر من نفس التصنيف
+        if (cmbProduct.DroppedDown) cmbProduct.DroppedDown = false;
+        SetProductItems(categoryProducts);
+        cmbProduct.Text = "";
+        cmbProduct.Focus();
     }
 
     void AddProduct(Product p, decimal qty)
@@ -425,9 +622,11 @@ public class PosForm : Form
         numTax.Value = Math.Min(100, AppSettings.Current.DefaultTaxPercent);
         cmbPayment.SelectedIndex = 0;
         txtPaid.Clear();
-        numQty.Value = 1;
+        txtQty.Clear();
         Recalc();
         txtSearch.Clear();
+        // تحديث الكميات المتاحة في قائمة التصنيف بعد البيع
+        if (cmbCategory.SelectedIndex > 0) LoadCategoryProducts();
         txtSearch.Focus();
     }
 
@@ -438,6 +637,13 @@ public class PosForm : Form
             case Keys.F2:
                 txtSearch.Focus();
                 txtSearch.SelectAll();
+                return true;
+            case Keys.F6:
+                cmbCategory.Focus();
+                cmbCategory.DroppedDown = true;
+                return true;
+            case Keys.F7:
+                if (cmbProduct.Enabled) OpenProductList();
                 return true;
             case Keys.F3:
                 if (numDiscount.Enabled) { numDiscount.Focus(); numDiscount.Select(0, numDiscount.Text.Length); }
