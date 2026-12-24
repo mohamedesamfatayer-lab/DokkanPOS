@@ -115,3 +115,38 @@ public class Expense
         "صيانة", "أكياس وأدوات تغليف", "ضرائب ورسوم", "نثريات", "أخرى",
     };
 }
+
+/// <summary>مرتجع من فاتورة سابقة.</summary>
+public class SaleReturn
+{
+    public long Id { get; set; }
+    public long InvoiceId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public long UserId { get; set; }
+    public decimal SubTotal { get; set; }
+    public decimal Discount { get; set; }
+    public decimal TaxAmount { get; set; }
+    /// <summary>المبلغ المرتد للعميل.</summary>
+    public decimal Total { get; set; }
+    public string PaymentMethod { get; set; }
+    public string Reason { get; set; }
+    public List<ReturnLine> Lines { get; set; } = new();
+}
+
+/// <summary>سطر في شاشة المرتجع: صنف من الفاتورة وكمية الإرجاع.</summary>
+public class ReturnLine
+{
+    public long InvoiceItemId { get; set; }
+    public long? ProductId { get; set; }
+    public string ProductName { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal BuyPrice { get; set; }
+    public decimal SoldQty { get; set; }
+    public decimal ReturnedQty { get; set; }
+    public decimal Available => SoldQty - ReturnedQty;
+    /// <summary>الكمية المطلوب إرجاعها الآن.</summary>
+    public decimal ReturnQty { get; set; }
+    /// <summary>تالف/منتهي: لا يرجع للمخزون.</summary>
+    public bool Damaged { get; set; }
+    public decimal LineTotal => Math.Round(ReturnQty * UnitPrice, 2);
+}

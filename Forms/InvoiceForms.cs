@@ -61,6 +61,8 @@ public class InvoicesForm : Form
             Ui.Button("طباعة", Ui.Success, (_, _) => PrintSelected(false)),
             Ui.Button("معاينة الطباعة", Ui.Teal, (_, _) => PrintSelected(true), 150),
         };
+        if (Session.Has(Perm.Returns))
+            buttons.Add(Ui.Button("مرتجع", Color.FromArgb(121, 85, 72), (_, _) => ReturnSelected(), 110));
         if (Session.Has(Perm.CancelInvoice))
             buttons.Add(Ui.Button("إلغاء الفاتورة", Ui.Danger, (_, _) => CancelSelected(), 150));
         buttons.Add(Ui.Button("تصدير Excel", Ui.Purple, (_, _) => Ui.ExportCsv(grid, "الفواتير", this)));
@@ -102,6 +104,15 @@ public class InvoicesForm : Form
         if (Current == null) { Ui.Warn("اختر فاتورة أولاً."); return; }
         try { ReceiptPrinter.Print(Current.Id, preview, this); }
         catch (Exception ex) { Ui.Error("تعذرت الطباعة:\n" + ex.Message); }
+    }
+
+    void ReturnSelected()
+    {
+        if (Current == null) { Ui.Warn("اختر فاتورة أولاً."); return; }
+        if (Current.IsCancelled) { Ui.Info("هذه الفاتورة ملغاة، ولا يمكن عمل مرتجع منها."); return; }
+        using var f = new ReturnForm(Current.Id);
+        f.ShowDialog(this);
+        LoadData();
     }
 
     void CancelSelected()
@@ -167,6 +178,12 @@ public class InvoiceViewForm : Form
             Text = $"المجموع: {Ui.Money(inv.SubTotal)}     الخصم: {Ui.Money(inv.Discount)}     الضريبة ({Ui.Qty(inv.TaxPercent)}%): {Ui.Money(inv.TaxAmount)}\n" +
                    $"الإجمالي: {Ui.Money(inv.Total)}     المدفوع: {Ui.Money(inv.Paid)}     الباقي: {Ui.Money(inv.ChangeDue)}",
         };
+        var returned = ReturnRepo.ReturnedTotal(invoiceId);
+        if (returned > 0)
+        {
+            totals.Text += $"\nمرتجع من هذه الفاتورة: {Ui.Money(returned)}     الصافي بعد المرتجع: {Ui.Money(inv.Total - returned)}";
+            totals.ForeColor = Color.FromArgb(121, 85, 72);
+        }
 
         root.Controls.Add(info, 0, 0);
         root.Controls.Add(grid, 0, 1);

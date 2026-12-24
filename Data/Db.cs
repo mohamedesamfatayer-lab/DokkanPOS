@@ -173,7 +173,36 @@ CREATE TABLE IF NOT EXISTS Expenses(
     CreatedAt TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS Returns(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    InvoiceId INTEGER NOT NULL REFERENCES Invoices(Id),
+    CreatedAt TEXT NOT NULL,
+    UserId INTEGER REFERENCES Users(Id),
+    SubTotal REAL NOT NULL,
+    Discount REAL NOT NULL DEFAULT 0,
+    TaxAmount REAL NOT NULL DEFAULT 0,
+    Total REAL NOT NULL,
+    PaymentMethod TEXT,
+    Reason TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ReturnItems(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ReturnId INTEGER NOT NULL REFERENCES Returns(Id),
+    InvoiceItemId INTEGER NOT NULL REFERENCES InvoiceItems(Id),
+    ProductId INTEGER REFERENCES Products(Id),
+    ProductName TEXT NOT NULL,
+    Quantity REAL NOT NULL,
+    UnitPrice REAL NOT NULL,
+    BuyPrice REAL NOT NULL,
+    LineTotal REAL NOT NULL,
+    Restock INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE INDEX IF NOT EXISTS IX_Expenses_Date ON Expenses(ExpenseDate);
+CREATE INDEX IF NOT EXISTS IX_Returns_CreatedAt ON Returns(CreatedAt);
+CREATE INDEX IF NOT EXISTS IX_Returns_InvoiceId ON Returns(InvoiceId);
+CREATE INDEX IF NOT EXISTS IX_ReturnItems_InvoiceItemId ON ReturnItems(InvoiceItemId);
 CREATE INDEX IF NOT EXISTS IX_Invoices_CreatedAt ON Invoices(CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_InvoiceItems_InvoiceId ON InvoiceItems(InvoiceId);
 CREATE INDEX IF NOT EXISTS IX_Products_Name ON Products(Name);

@@ -16,6 +16,7 @@ public enum Perm : long
     ManageUsers = 64,
     ManageSettings = 128,
     ManageExpenses = 256,
+    Returns = 512,
 }
 
 public static class PermInfo
@@ -27,6 +28,7 @@ public static class PermInfo
         (Perm.ManageProducts, "إدارة الأصناف والتصنيفات"),
         (Perm.ViewInvoices, "عرض الفواتير"),
         (Perm.CancelInvoice, "إلغاء الفواتير"),
+        (Perm.Returns, "عمل مرتجع من فاتورة"),
         (Perm.ViewReports, "التقارير والأرباح"),
         (Perm.ManageExpenses, "تسجيل المصروفات"),
         (Perm.ManageUsers, "إدارة المستخدمين"),

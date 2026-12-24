@@ -116,7 +116,7 @@ public class UserEditForm : DialogBase
 
         var presets = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         presets.Controls.Add(Ui.Button("كاشير", Ui.Teal, (_, _) => ApplyPreset(Perm.Sell), 110, 34));
-        presets.Controls.Add(Ui.Button("مشرف", Ui.Teal, (_, _) => ApplyPreset(Perm.Sell | Perm.Discount | Perm.ManageProducts | Perm.ViewInvoices | Perm.CancelInvoice | Perm.ViewReports | Perm.ManageExpenses), 110, 34));
+        presets.Controls.Add(Ui.Button("مشرف", Ui.Teal, (_, _) => ApplyPreset(Perm.Sell | Perm.Discount | Perm.ManageProducts | Perm.ViewInvoices | Perm.CancelInvoice | Perm.Returns | Perm.ViewReports | Perm.ManageExpenses), 110, 34));
         presets.Controls.Add(Ui.Button("إلغاء الكل", Ui.Gray, (_, _) => ApplyPreset(Perm.None), 110, 34));
         Ui.Field(Body, "قوالب جاهزة", presets);
         if (isNew) Ui.Note(Body, $"اسم المستخدم بالإنجليزي (حروف وأرقام). كلمة المرور {ChangePasswordForm.MinLength} أحرف على الأقل.", Ui.Gray);

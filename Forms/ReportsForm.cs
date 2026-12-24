@@ -6,7 +6,7 @@ public class ReportsForm : Form
     readonly DateTimePicker dtpTo;
     readonly FlowLayoutPanel cards;
     readonly TabControl tabs;
-    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridExpenses, gridLow, gridExpiry;
+    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridReturns, gridExpenses, gridLow, gridExpiry;
 
     public ReportsForm()
     {
@@ -43,6 +43,7 @@ public class ReportsForm : Form
         gridCategory = AddTab("حسب التصنيف");
         gridUser = AddTab("حسب الكاشير");
         gridPayment = AddTab("طرق الدفع");
+        gridReturns = AddTab("المرتجعات");
         gridExpenses = AddTab("المصروفات حسب النوع");
         gridLow = AddTab("نواقص المخزون");
         gridExpiry = AddTab("الصلاحية (30 يوم)");
@@ -93,10 +94,12 @@ public class ReportsForm : Form
         AddCard("عدد الفواتير", s.InvoiceCount.ToString(CultureInfo.InvariantCulture), Ui.Gray);
         AddCard("المبيعات قبل الخصم", Ui.Money(s.SubTotal), Ui.Primary);
         AddCard("الخصومات", Ui.Money(s.Discount), Ui.Warning);
+        AddCard($"المرتجعات ({s.ReturnCount})", Ui.Money(s.ReturnTotal), Color.FromArgb(121, 85, 72));
         AddCard("صافي المبيعات", Ui.Money(s.NetSales), Ui.Teal);
-        AddCard("الضريبة المحصلة", Ui.Money(s.Tax), Ui.Purple);
-        AddCard("إجمالي المحصّل", Ui.Money(s.Total), Ui.Dark);
-        AddCard("تكلفة البضاعة", Ui.Money(s.Cost), Ui.Gray);
+        AddCard("الضريبة المحصلة", Ui.Money(s.NetTax), Ui.Purple);
+        AddCard("صافي المحصّل", Ui.Money(s.NetTotal), Ui.Dark);
+        AddCard("تكلفة البضاعة", Ui.Money(s.NetCost), Ui.Gray);
+        if (s.DamagedCost > 0) AddCard("منها مرتجع تالف", Ui.Money(s.DamagedCost), Color.FromArgb(141, 110, 99));
         AddCard("ربح المبيعات", Ui.Money(s.Profit), s.Profit >= 0 ? Ui.Success : Ui.Danger);
         AddCard("المصروفات", Ui.Money(s.Expenses), Ui.Danger);
         AddCard("صافي الربح بعد المصروفات", Ui.Money(s.NetProfit), s.NetProfit >= 0 ? Color.FromArgb(27, 94, 32) : Color.FromArgb(183, 28, 28), wide: true);
@@ -106,6 +109,7 @@ public class ReportsForm : Form
         gridCategory.DataSource = ReportRepo.ByCategory(from, to);
         gridUser.DataSource = ReportRepo.ByUser(from, to);
         gridPayment.DataSource = ReportRepo.ByPayment(from, to);
+        gridReturns.DataSource = ReportRepo.Returns(from, to);
         gridExpenses.DataSource = ReportRepo.ExpensesByCategory(from, to);
         gridLow.DataSource = ReportRepo.LowStock();
         gridExpiry.DataSource = ReportRepo.NearExpiry(30);
