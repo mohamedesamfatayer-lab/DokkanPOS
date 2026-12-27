@@ -6,7 +6,7 @@ public class ReportsForm : Form
     readonly DateTimePicker dtpTo;
     readonly FlowLayoutPanel cards;
     readonly TabControl tabs;
-    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridReturns, gridExpenses, gridLow, gridExpiry;
+    readonly DataGridView gridTop, gridCategory, gridUser, gridPayment, gridReturns, gridExpenses, gridPurchases, gridLow, gridExpiry;
 
     public ReportsForm()
     {
@@ -52,6 +52,7 @@ public class ReportsForm : Form
             catch (Exception ex) { Ui.Error("تعذرت الطباعة:\n" + ex.Message); }
         };
         gridExpenses = AddTab("المصروفات حسب النوع");
+        gridPurchases = AddTab("المشتريات حسب المورد");
         gridLow = AddTab("نواقص المخزون");
         gridExpiry = AddTab("الصلاحية (30 يوم)");
 
@@ -118,6 +119,7 @@ public class ReportsForm : Form
         gridPayment.DataSource = ReportRepo.ByPayment(from, to);
         gridReturns.DataSource = ReportRepo.Returns(from, to);
         gridExpenses.DataSource = ReportRepo.ExpensesByCategory(from, to);
+        gridPurchases.DataSource = PurchaseRepo.BySupplier(from, to);
         gridLow.DataSource = ReportRepo.LowStock();
         gridExpiry.DataSource = ReportRepo.NearExpiry(30);
     }

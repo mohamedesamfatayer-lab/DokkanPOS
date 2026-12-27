@@ -109,8 +109,11 @@ public static class ReceiptPrinter
         using var dash = new Pen(Color.Black, 1) { DashStyle = DashStyle.Dash };
 
         using var center = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
+        center.SetDigitSubstitution(0, StringDigitSubstitute.None);
         using var right = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Near };
+        right.SetDigitSubstitution(0, StringDigitSubstitute.None);
         using var left = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Far };
+        left.SetDigitSubstitution(0, StringDigitSubstitute.None);   // أرقام إنجليزية في الإيصال
 
         float Text(string text, Font font, StringFormat sf, float top, float left0, float width)
         {
@@ -203,8 +206,11 @@ public static class ReceiptPrinter
         using var box = new Pen(Color.Black, 1.5f);
 
         using var center = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
+        center.SetDigitSubstitution(0, StringDigitSubstitute.None);
         using var right = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Near };
+        right.SetDigitSubstitution(0, StringDigitSubstitute.None);
         using var left = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Far };
+        left.SetDigitSubstitution(0, StringDigitSubstitute.None);   // أرقام إنجليزية في الإيصال
 
         float Text(string text, Font font, StringFormat sf, float top, float left0, float width)
         {

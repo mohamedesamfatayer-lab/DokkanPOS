@@ -13,6 +13,10 @@ public static class Ui
     public static readonly Font TitleFont = new("Segoe UI", 18F, FontStyle.Bold);
     public static readonly Font TileFont = new("Segoe UI", 15F, FontStyle.Bold);
     public static readonly Font BigFont = new("Segoe UI", 14F, FontStyle.Bold);
+    /// <summary>خانات الإدخال وجدول البيع في شاشة نقطة البيع.</summary>
+    public static readonly Font InputFont = new("Segoe UI", 12F);
+    /// <summary>القوائم المنسدلة في شاشة البيع (التصنيف والصف والصنف).</summary>
+    public static readonly Font ListFont = new("Arial", 14F);
     public static readonly Font TotalFont = new("Segoe UI", 30F, FontStyle.Bold);
 
     public static readonly Color Primary = Color.FromArgb(21, 101, 192);
@@ -52,6 +56,98 @@ public static class Ui
         {
             f.MinimumSize = new Size(Math.Min(width, 900), Math.Min(height, 560));
         }
+        // الأرقام تظهر بالإنجليزية (1 2 3) في كل عناصر النافذة
+        f.Load += (_, _) => LatinDigitsIn(f);
+        f.TextChanged += (_, _) => FixText(f);
+    }
+
+    // ===== الأرقام الإنجليزية =====
+    // ويندوز يرسم الأرقام بالشكل العربي (١٢٣) إذا جاءت بعد كلام عربي أو في خانة من اليمين لليسار.
+    // علامة الاتجاه LRM قبل كل رقم تجعلها تُرسم بالإنجليزية (123) دون تغيير ترتيب الكلام.
+    const char Lrm = '\u200E';
+
+    /// <summary>يحوّل الأرقام العربية إلى إنجليزية ويضع علامة LRM قبل كل رقم حتى يُرسم بالإنجليزية.</summary>
+    public static string LatinDigits(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        s = NormalizeDigits(s);
+        if (!s.Any(char.IsAsciiDigit)) return s;
+        var sb = new StringBuilder(s.Length + 8);
+        for (int i = 0; i < s.Length; i++)
+        {
+            char ch = s[i];
+            if (char.IsAsciiDigit(ch) && (i == 0 || !(char.IsAsciiDigit(s[i - 1]) || s[i - 1] is Lrm or '.' or ',' or ':' or '/')))
+                sb.Append(Lrm);
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>يزيل علامات الاتجاه (للتصدير إلى Excel).</summary>
+    public static string StripMarks(string s) => (s ?? "").Replace(Lrm.ToString(), "");
+
+    static void FixText(Control c)
+    {
+        var fixedText = LatinDigits(c.Text);
+        if (fixedText != c.Text) c.Text = fixedText;
+    }
+
+    /// <summary>يطبّق الأرقام الإنجليزية على عناصر النافذة الآن وعلى ما يُضاف أو يتغيّر لاحقاً.</summary>
+    static void LatinDigitsIn(Control root)
+    {
+        foreach (Control c in root.Controls) Hook(c);
+        root.ControlAdded += (_, e) => Hook(e.Control);
+    }
+
+    static void Hook(Control c)
+    {
+        switch (c)
+        {
+            case System.Windows.Forms.Label or ButtonBase or GroupBox or TabPage:
+                FixText(c);
+                c.TextChanged += (_, _) => FixText(c);
+                break;
+            // خانات الأرقام والتواريخ تُكتب من اليسار لليمين فتظهر أرقامها بالإنجليزية
+            case NumericUpDown or DateTimePicker:
+                c.RightToLeft = RightToLeft.No;
+                if (c is NumericUpDown n) n.TextAlign = HorizontalAlignment.Right;
+                break;
+            case DataGridView g:
+                HookGrid(g);
+                break;
+        }
+        if (c is not (DataGridView or NumericUpDown or DateTimePicker or ComboBox or TextBoxBase)) LatinDigitsIn(c);
+    }
+
+    static readonly HashSet<DataGridView> hookedGrids = new();
+
+    static void HookGrid(DataGridView g)
+    {
+        if (!hookedGrids.Add(g)) return;
+        g.Disposed += (_, _) => hookedGrids.Remove(g);
+        g.CellFormatting += (_, e) =>
+        {
+            if (e.ColumnIndex < 0 || g.Columns[e.ColumnIndex] is not DataGridViewTextBoxColumn) return;
+            string s = e.Value switch
+            {
+                null or DBNull => null,
+                string str => str,
+                IFormattable fmt => fmt.ToString(string.IsNullOrEmpty(e.CellStyle.Format) ? null : e.CellStyle.Format,
+                                                 e.CellStyle.FormatProvider ?? CultureInfo.CurrentCulture),
+                _ => null,
+            };
+            if (s == null) return;
+            e.Value = LatinDigits(s);
+            e.FormattingApplied = true;
+        };
+        // خانة تعديل الرقم (مثل الكمية) تُكتب من اليسار لليمين
+        g.EditingControlShowing += (_, e) =>
+        {
+            if (e.Control is TextBox t && g.CurrentCell?.ValueType is { } vt &&
+                (vt == typeof(decimal) || vt == typeof(int) || vt == typeof(long) || vt == typeof(double)))
+                t.RightToLeft = RightToLeft.No;
+            else if (e.Control is TextBox t2) t2.RightToLeft = RightToLeft.Inherit;
+        };
     }
 
     public static Button Button(string text, Color back, EventHandler onClick, int width = 140, int height = 42)
@@ -235,17 +331,17 @@ public static class Ui
     const MessageBoxOptions Rtl = MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading;
 
     public static void Info(string msg) =>
-        MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, Rtl);
+        MessageBox.Show(LatinDigits(msg), AppName, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, Rtl);
 
     public static void Warn(string msg) =>
-        MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, Rtl);
+        MessageBox.Show(LatinDigits(msg), AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, Rtl);
 
     public static void Error(string msg) =>
-        MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, Rtl);
+        MessageBox.Show(LatinDigits(msg), AppName, MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, Rtl);
 
     /// <summary>سؤال نعم/لا. الافتراضي "لا" للعمليات الخطرة.</summary>
     public static bool Confirm(string msg, bool defaultYes = false) =>
-        MessageBox.Show(msg, AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+        MessageBox.Show(LatinDigits(msg), AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             defaultYes ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2, Rtl) == DialogResult.Yes;
 
     // ===== الأرقام =====
@@ -268,6 +364,30 @@ public static class Ui
     public static bool TryParseDecimal(string s, out decimal value) =>
         decimal.TryParse(NormalizeDigits(s ?? "").Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out value);
 
+    /// <summary>توحيد الحروف العربية للبحث (أ إ آ = ا، ة = ه، ى = ي، بدون تشكيل).</summary>
+    public static string SearchKey(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        foreach (var ch in NormalizeDigits(s).ToLowerInvariant())
+        {
+            if (ch >= '\u064B' && ch <= '\u0652') continue; // التشكيل
+            if (ch == 'ـ') continue;                         // التطويل
+            sb.Append(ch switch
+            {
+                'أ' or 'إ' or 'آ' => 'ا',
+                'ة' => 'ه',
+                'ى' => 'ي',
+                _ => ch,
+            });
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>مفتاح لمطابقة اسمين لنفس الصنف: توحيد الحروف وإزالة المسافات الزائدة.</summary>
+    public static string NameKey(string s) =>
+        string.Join(' ', SearchKey(s).Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+
     // ===== التصدير =====
     /// <summary>تصدير أي جدول إلى ملف CSV يفتح في Excel بالعربي.</summary>
     public static void ExportCsv(DataGridView grid, string fileName, IWin32Window owner)
@@ -285,7 +405,7 @@ public static class Ui
         };
         if (dlg.ShowDialog(owner) != DialogResult.OK) return;
 
-        static string Esc(string v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
+        static string Esc(string v) => "\"" + StripMarks(v).Replace("\"", "\"\"") + "\"";
         var cols = grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).OrderBy(c => c.DisplayIndex).ToList();
         var sb = new StringBuilder();
         sb.AppendLine(string.Join(",", cols.Select(c => Esc(c.HeaderText))));

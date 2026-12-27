@@ -120,7 +120,7 @@ public static class CategoryRepo
 
 public static class ProductRepo
 {
-    const string Select = @"SELECT p.Id, p.Barcode, p.Name, p.CategoryId, c.Name AS CategoryName, p.BuyPrice, p.SellPrice,
+    const string Select = @"SELECT p.Id, p.Barcode, p.Name, p.Grade, p.CategoryId, c.Name AS CategoryName, p.BuyPrice, p.SellPrice,
                                    p.Quantity, p.MinQuantity, p.ExpiryDate, p.IsActive
                             FROM Products p LEFT JOIN Categories c ON c.Id = p.CategoryId";
 
@@ -129,6 +129,7 @@ public static class ProductRepo
         Id = r.Long("Id"),
         Barcode = r.Str("Barcode"),
         Name = r.Str("Name"),
+        Grade = r.Str("Grade"),
         CategoryId = r.LongN("CategoryId"),
         CategoryName = r.Str("CategoryName"),
         BuyPrice = r.Dec("BuyPrice"),
@@ -139,16 +140,22 @@ public static class ProductRepo
         IsActive = r.Bool("IsActive"),
     };
 
-    public static List<Product> Search(string text, long? categoryId, bool includeInactive)
+    /// <param name="grade">null = كل الصفوف، Grades.NoGrade = الأصناف التي ليس لها صف.</param>
+    public static List<Product> Search(string text, long? categoryId, bool includeInactive, string grade = null)
     {
         text = (text ?? "").Trim();
         using var c = Db.Open();
-        return c.Query(Select + @"
+        var list = c.Query(Select + @"
             WHERE (p.IsActive = 1 OR $inc = 1)
               AND ($cat IS NULL OR p.CategoryId = $cat)
-              AND ($t = '' OR p.Name LIKE $like OR p.Barcode LIKE $like)
+              AND ($g IS NULL OR ($g = $none AND IFNULL(p.Grade,'') = '') OR p.Grade = $g)
+              AND ($t = '' OR p.Name LIKE $like OR p.Barcode LIKE $like OR p.Grade LIKE $like
+                   OR (p.Name || ' - ' || p.Grade) LIKE $like)
             ORDER BY p.Name", Map,
-            ("$inc", includeInactive), ("$cat", categoryId), ("$t", text), ("$like", "%" + text + "%"));
+            ("$inc", includeInactive), ("$cat", categoryId), ("$t", text), ("$like", "%" + text + "%"),
+            ("$g", grade), ("$none", Grades.NoGrade));
+        // نفس الكتاب بصفوفه المختلفة يظهر مرتباً من الأصغر للأكبر
+        return list.OrderBy(p => p.Name, StringComparer.CurrentCulture).ThenBy(p => Grades.Order(p.Grade)).ToList();
     }
 
     public static Product GetByBarcode(string barcode)
@@ -173,6 +180,7 @@ public static class ProductRepo
     {
         ("$b", string.IsNullOrWhiteSpace(p.Barcode) ? null : p.Barcode.Trim()),
         ("$n", p.Name.Trim()),
+        ("$g", Grades.Clean(p.Grade)),
         ("$cat", p.CategoryId),
         ("$buy", p.BuyPrice),
         ("$sell", p.SellPrice),
@@ -186,14 +194,14 @@ public static class ProductRepo
     public static void Insert(Product p)
     {
         using var c = Db.Open();
-        c.Exec(@"INSERT INTO Products(Barcode,Name,CategoryId,BuyPrice,SellPrice,Quantity,MinQuantity,ExpiryDate,IsActive)
-                 VALUES($b,$n,$cat,$buy,$sell,$q,$min,$exp,$act)", Params(p));
+        c.Exec(@"INSERT INTO Products(Barcode,Name,Grade,CategoryId,BuyPrice,SellPrice,Quantity,MinQuantity,ExpiryDate,IsActive)
+                 VALUES($b,$n,$g,$cat,$buy,$sell,$q,$min,$exp,$act)", Params(p));
     }
 
     public static void Update(Product p)
     {
         using var c = Db.Open();
-        c.Exec(@"UPDATE Products SET Barcode=$b, Name=$n, CategoryId=$cat, BuyPrice=$buy, SellPrice=$sell,
+        c.Exec(@"UPDATE Products SET Barcode=$b, Name=$n, Grade=$g, CategoryId=$cat, BuyPrice=$buy, SellPrice=$sell,
                  Quantity=$q, MinQuantity=$min, ExpiryDate=$exp, IsActive=$act WHERE Id=$id", Params(p));
     }
 
@@ -486,7 +494,7 @@ public static class ReportRepo
     public static DataTable LowStock()
     {
         using var c = Db.Open();
-        return c.Table(@"SELECT p.Barcode AS ""الباركود"", p.Name AS ""الصنف"", IFNULL(cat.Name,'') AS ""التصنيف"",
+        return c.Table(@"SELECT p.Barcode AS ""الباركود"", p.Name AS ""الصنف"", IFNULL(p.Grade,'') AS ""الصف"", IFNULL(cat.Name,'') AS ""التصنيف"",
                                 p.Quantity * 1.0 AS ""الكمية الحالية"", p.MinQuantity * 1.0 AS ""الحد الأدنى""
                          FROM Products p LEFT JOIN Categories cat ON cat.Id = p.CategoryId
                          WHERE p.IsActive = 1 AND p.Quantity <= p.MinQuantity

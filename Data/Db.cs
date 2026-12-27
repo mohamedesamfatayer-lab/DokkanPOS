@@ -56,7 +56,15 @@ public static class Db
         using var c = Open();
         c.Exec("PRAGMA journal_mode=WAL;");
         c.Exec(Schema);
+        Migrate(c);
         Seed(c);
+    }
+
+    /// <summary>أعمدة أُضيفت بعد الإصدار الأول (قواعد البيانات القديمة تحصل عليها تلقائياً).</summary>
+    static void Migrate(SqliteConnection c)
+    {
+        if (c.Scalar<long>("SELECT COUNT(*) FROM pragma_table_info('Products') WHERE name = 'Grade'") == 0)
+            c.Exec("ALTER TABLE Products ADD COLUMN Grade TEXT");
     }
 
     static void Seed(SqliteConnection c)
@@ -199,6 +207,57 @@ CREATE TABLE IF NOT EXISTS ReturnItems(
     Restock INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS Suppliers(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS Purchases(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    SupplierId INTEGER NOT NULL REFERENCES Suppliers(Id),
+    SupplierInvoiceNo TEXT,
+    PurchaseDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    UserId INTEGER REFERENCES Users(Id),
+    SubTotal REAL NOT NULL,
+    Discount REAL NOT NULL DEFAULT 0,
+    Tax REAL NOT NULL DEFAULT 0,
+    Total REAL NOT NULL,
+    IsCredit INTEGER NOT NULL DEFAULT 0,
+    Source TEXT NOT NULL DEFAULT 'maktaba',
+    ExternalId TEXT UNIQUE,
+    Notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS PurchaseItems(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    PurchaseId INTEGER NOT NULL REFERENCES Purchases(Id),
+    ProductId INTEGER REFERENCES Products(Id),
+    ProductName TEXT NOT NULL,
+    Quantity REAL NOT NULL,
+    UnitCost REAL NOT NULL,
+    NetUnitCost REAL NOT NULL,
+    LineTotal REAL NOT NULL,
+    IsNewProduct INTEGER NOT NULL DEFAULT 0
+);
+
+-- ربط أصناف برنامج المكتبة (معرّف UUID) بأصناف الكاشير
+CREATE TABLE IF NOT EXISTS ExternalProducts(
+    ExternalId TEXT PRIMARY KEY,
+    ProductId INTEGER NOT NULL REFERENCES Products(Id)
+);
+
+-- فواتير المكتبة التي اختار المستخدم تجاهلها
+CREATE TABLE IF NOT EXISTS ExternalSkips(
+    ExternalId TEXT PRIMARY KEY,
+    SkippedAt TEXT NOT NULL,
+    UserId INTEGER REFERENCES Users(Id)
+);
+
+CREATE INDEX IF NOT EXISTS IX_Purchases_Date ON Purchases(PurchaseDate);
+CREATE INDEX IF NOT EXISTS IX_Purchases_Supplier ON Purchases(SupplierId);
+CREATE INDEX IF NOT EXISTS IX_PurchaseItems_PurchaseId ON PurchaseItems(PurchaseId);
 CREATE INDEX IF NOT EXISTS IX_Expenses_Date ON Expenses(ExpenseDate);
 CREATE INDEX IF NOT EXISTS IX_Returns_CreatedAt ON Returns(CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_Returns_InvoiceId ON Returns(InvoiceId);

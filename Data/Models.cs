@@ -33,8 +33,11 @@ public class Product
     public long Id { get; set; }
     public string Barcode { get; set; }
     public string Name { get; set; }
+    public string Grade { get; set; }
     public long? CategoryId { get; set; }
     public string CategoryName { get; set; }
+    /// <summary>الاسم مع الصف، يظهر في البيع والفاتورة.</summary>
+    public string DisplayName => Grades.Display(Name, Grade);
     public decimal BuyPrice { get; set; }
     public decimal SellPrice { get; set; }
     public decimal Quantity { get; set; }

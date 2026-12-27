@@ -8,6 +8,8 @@ public class MainForm : Form
     readonly Label lblUserClock;
     readonly Label lblStatus;
     readonly System.Windows.Forms.Timer clock = new() { Interval = 1000 };
+    readonly Button maktabaTile;
+    const string MaktabaTileText = "مشتريات\nالمكتبة";
 
     public MainForm()
     {
@@ -37,6 +39,7 @@ public class MainForm : Form
         AddTile(tiles, "الفواتير\nالسابقة", Ui.Purple, Perm.ViewInvoices, () => Open(new InvoicesForm()));
         AddTile(tiles, "المرتجعات", Color.FromArgb(121, 85, 72), Perm.Returns, () => Open(new ReturnForm()));
         AddTile(tiles, "المصروفات", Color.FromArgb(173, 20, 87), Perm.ManageExpenses, () => Open(new ExpensesForm()));
+        maktabaTile = AddTile(tiles, MaktabaTileText, Color.FromArgb(2, 119, 189), Perm.ManagePurchases, OpenMaktaba);
         AddTile(tiles, "التقارير\nوالأرباح", Ui.Warning, Perm.ViewReports, () => Open(new ReportsForm()));
         AddTile(tiles, "المستخدمين\nوالصلاحيات", Ui.Dark, Perm.ManageUsers, () => Open(new UsersForm()));
         AddTile(tiles, "الإعدادات", Ui.Gray, Perm.ManageSettings, () => Open(new SettingsForm()));
@@ -60,15 +63,17 @@ public class MainForm : Form
                 e.Cancel = true;
         };
         FormClosed += (_, _) => clock.Dispose();
+        Shown += async (_, _) => await CheckMaktaba();
     }
 
-    void AddTile(FlowLayoutPanel panel, string text, Color color, Perm perm, Action action)
+    Button AddTile(FlowLayoutPanel panel, string text, Color color, Perm perm, Action action)
     {
-        if (perm != Perm.None && !Session.Has(perm)) return;
+        if (perm != Perm.None && !Session.Has(perm)) return null;
         var b = Ui.Button(text, color, (_, _) => action(), 230, 140);
         b.Font = Ui.TileFont;
         b.Margin = new Padding(12);
         panel.Controls.Add(b);
+        return b;
     }
 
     void UpdateClock()
@@ -98,6 +103,30 @@ public class MainForm : Form
     {
         using (f) f.ShowDialog(this);
         RefreshInfo();
+    }
+
+    void OpenMaktaba()
+    {
+        Open(new MaktabaForm());
+        _ = CheckMaktaba();
+    }
+
+    /// <summary>فحص هادئ: هل توجد فواتير مشتريات جديدة في برنامج المكتبة؟ (أي خطأ يُتجاهل هنا)</summary>
+    async Task CheckMaktaba()
+    {
+        if (maktabaTile == null) return;
+        var cfg = MaktabaConfig.Load();
+        if (!cfg.IsLinked) return;
+        try
+        {
+            var list = await MaktabaClient.FetchPurchases(cfg);
+            var handled = PurchaseRepo.HandledExternalIds();
+            int n = list.Count(i => !handled.Contains(i.Id));
+            if (IsDisposed) return;
+            maktabaTile.Text = n > 0 ? $"مشتريات المكتبة\n({n} فاتورة جديدة)" : MaktabaTileText;
+            maktabaTile.BackColor = n > 0 ? Color.FromArgb(230, 81, 0) : Color.FromArgb(2, 119, 189);
+        }
+        catch { }
     }
 
     void OpenPos()

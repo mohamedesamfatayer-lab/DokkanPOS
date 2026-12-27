@@ -17,6 +17,7 @@ public enum Perm : long
     ManageSettings = 128,
     ManageExpenses = 256,
     Returns = 512,
+    ManagePurchases = 1024,
 }
 
 public static class PermInfo
@@ -26,6 +27,7 @@ public static class PermInfo
         (Perm.Sell, "البيع (نقطة البيع)"),
         (Perm.Discount, "عمل خصم على الفاتورة"),
         (Perm.ManageProducts, "إدارة الأصناف والتصنيفات"),
+        (Perm.ManagePurchases, "مشتريات المكتبة (سحب الفواتير)"),
         (Perm.ViewInvoices, "عرض الفواتير"),
         (Perm.CancelInvoice, "إلغاء الفواتير"),
         (Perm.Returns, "عمل مرتجع من فاتورة"),

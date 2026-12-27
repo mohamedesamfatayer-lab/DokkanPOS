@@ -4,6 +4,7 @@ public class ProductsForm : Form
 {
     readonly TextBox txtSearch;
     readonly ComboBox cmbCategory;
+    readonly ComboBox cmbGrade;
     readonly CheckBox chkInactive;
     readonly DataGridView grid;
     readonly Label lblCount;
@@ -23,17 +24,24 @@ public class ProductsForm : Form
         var filters = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         txtSearch = new TextBox { Width = 320, Margin = new Padding(4, 6, 4, 4) };
         cmbCategory = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new Padding(4, 6, 4, 4) };
+        cmbGrade = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(4, 6, 4, 4), MaxDropDownItems = 17 };
+        cmbGrade.Items.Add(Grades.AllGrades);
+        cmbGrade.Items.Add(Grades.NoGrade);
+        cmbGrade.Items.AddRange(Grades.All);
+        cmbGrade.SelectedIndex = 0;
         chkInactive = new CheckBox { Text = "عرض الأصناف المعطلة", AutoSize = true, Margin = new Padding(16, 9, 4, 4) };
         filters.Controls.AddRange(new Control[]
         {
             Ui.Label("بحث بالاسم أو الباركود:"), txtSearch,
             Ui.Label("التصنيف:"), cmbCategory,
+            Ui.Label("الصف:"), cmbGrade,
             chkInactive,
         });
 
         grid = Ui.Grid();
         Ui.Col(grid, nameof(Product.Barcode), "الباركود", 120);
         Ui.Col(grid, nameof(Product.Name), "اسم الصنف", 240);
+        Ui.Col(grid, nameof(Product.Grade), "الصف", 200);
         Ui.Col(grid, nameof(Product.CategoryName), "التصنيف", 110);
         Ui.Col(grid, nameof(Product.BuyPrice), "سعر الشراء", 90, "N2");
         Ui.Col(grid, nameof(Product.SellPrice), "سعر البيع", 90, "N2");
@@ -71,6 +79,7 @@ public class ProductsForm : Form
         LoadCategories();
         txtSearch.TextChanged += (_, _) => LoadData();
         cmbCategory.SelectedIndexChanged += (_, _) => LoadData();
+        cmbGrade.SelectedIndexChanged += (_, _) => LoadData();
         chkInactive.CheckedChanged += (_, _) => LoadData();
         LoadData();
 
@@ -89,7 +98,8 @@ public class ProductsForm : Form
     void LoadData()
     {
         var catId = (cmbCategory.SelectedItem as Category)?.Id ?? 0;
-        var list = ProductRepo.Search(Ui.NormalizeDigits(txtSearch.Text), catId == 0 ? null : catId, chkInactive.Checked);
+        var grade = cmbGrade.SelectedIndex > 0 ? (string)cmbGrade.SelectedItem : null;
+        var list = ProductRepo.Search(Ui.NormalizeDigits(txtSearch.Text), catId == 0 ? null : catId, chkInactive.Checked, grade);
         grid.DataSource = list;
         int low = list.Count(p => p.IsActive && p.IsLowStock);
         int expired = list.Count(p => p.IsActive && p.IsExpired);
@@ -108,7 +118,8 @@ public class ProductsForm : Form
     void AddNew()
     {
         using var f = new ProductEditForm(null);
-        if (f.ShowDialog(this) == DialogResult.OK) LoadData();
+        f.ShowDialog(this);
+        if (f.AddedCount > 0) LoadData();
     }
 
     void EditSelected()
@@ -123,7 +134,7 @@ public class ProductsForm : Form
     {
         var p = Current;
         if (p == null) { Ui.Warn("اختر صنفاً أولاً."); return; }
-        if (p.IsActive && !Ui.Confirm($"تعطيل الصنف \"{p.Name}\"؟\nلن يظهر في شاشة البيع، وتبقى فواتيره القديمة كما هي.")) return;
+        if (p.IsActive && !Ui.Confirm($"تعطيل الصنف \"{p.DisplayName}\"؟\nلن يظهر في شاشة البيع، وتبقى فواتيره القديمة كما هي.")) return;
         ProductRepo.SetActive(p.Id, !p.IsActive);
         LoadData();
     }
@@ -138,10 +149,12 @@ public class ProductsForm : Form
 
 public class ProductEditForm : DialogBase
 {
-    readonly Product product;
+    Product product;
     readonly TextBox txtBarcode;
     readonly TextBox txtName;
     readonly ComboBox cmbCategory;
+    readonly ComboBox cmbGrade;              // عند التعديل: صف واحد
+    readonly List<CheckBox> gradeChecks = new(); // عند الإضافة: صف أو أكثر
     readonly NumericUpDown numBuy;
     readonly NumericUpDown numSell;
     readonly NumericUpDown numQty;
@@ -150,14 +163,14 @@ public class ProductEditForm : DialogBase
     readonly DateTimePicker dtpExpiry;
     readonly CheckBox chkActive;
 
-    public ProductEditForm(Product existing) : base(existing == null ? "صنف جديد" : "تعديل صنف", 600, 520)
+    public ProductEditForm(Product existing) : base(existing == null ? "صنف جديد" : "تعديل صنف", existing == null ? 760 : 600, existing == null ? 690 : 570)
     {
         product = existing ?? new Product { IsActive = true };
 
         var barcodeRow = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Height = 40 };
         barcodeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         barcodeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        txtBarcode = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 4, 0) };
+        txtBarcode = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 4, 0), RightToLeft = RightToLeft.No };
         barcodeRow.Controls.Add(txtBarcode, 0, 0);
         barcodeRow.Controls.Add(Ui.Button("توليد باركود", Ui.Teal, (_, _) => txtBarcode.Text = ProductRepo.GenerateBarcode(), 130, 34), 1, 0);
         Ui.Field(Body, "الباركود", barcodeRow);
@@ -166,8 +179,47 @@ public class ProductEditForm : DialogBase
         cmbCategory = Ui.Field(Body, "التصنيف", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
         cmbCategory.Items.Add(new Category { Id = 0, Name = "بدون تصنيف" });
         foreach (var c in CategoryRepo.GetAll()) cmbCategory.Items.Add(c);
+        if (existing == null)
+        {
+            // إضافة: علّم صفاً أو أكثر فيُنشأ صنف مستقل لكل صف (بدون تعليم = صنف بدون صف)
+            // صف لكل مرحلة: مربع المرحلة يعلّم كل صفوفها
+            var box = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
+            foreach (var stage in Grades.Stages)
+            {
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                var all = new CheckBox { Text = stage.Name, AutoSize = true, Font = Ui.BoldFont, MinimumSize = new Size(92, 0), Margin = new Padding(0, 0, 2, 0) };
+                var mine = new List<CheckBox>();
+                foreach (var gr in stage.Grades)
+                {
+                    var cb = new CheckBox { Text = Grades.Short(gr), Tag = gr, AutoSize = true, Margin = new Padding(0, 0, 1, 0) };
+                    mine.Add(cb);
+                    gradeChecks.Add(cb);
+                }
+                all.Click += (_, _) => mine.ForEach(c => c.Checked = all.Checked);
+                row.Controls.Add(all);
+                row.Controls.AddRange(mine.ToArray());
+                box.Controls.Add(row);
+            }
+            var clear = new LinkLabel { Text = "إلغاء تعليم الكل", AutoSize = true, Margin = new Padding(0, 3, 0, 0) };
+            clear.LinkClicked += (_, _) =>
+            {
+                gradeChecks.ForEach(c => c.Checked = false);
+                foreach (Control row in box.Controls)
+                    foreach (var c in row.Controls.OfType<CheckBox>()) c.Checked = false;
+            };
+            box.Controls.Add(clear);
+            Ui.Field(Body, "الصفوف الدراسية\n(صف أو أكثر)", box);
+        }
+        else
+        {
+            cmbGrade = Ui.Field(Body, "الصف الدراسي", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 16 });
+            cmbGrade.Items.Add(Grades.NoGrade);
+            cmbGrade.Items.AddRange(Grades.All);
+            // صف قديم غير موجود في القائمة يبقى كما هو
+            if (Grades.Clean(product.Grade) is { } g && !Grades.All.Contains(g)) cmbGrade.Items.Add(g);
+        }
 
-        numBuy = Ui.Field(Body, "سعر الشراء (ج.م)", Ui.Number());
+        numBuy =Ui.Field(Body, "سعر الشراء (ج.م)", Ui.Number());
         numSell = Ui.Field(Body, "سعر البيع (ج.م) *", Ui.Number());
         numQty = Ui.Field(Body, "الكمية في المخزون", Ui.Number(10_000_000, 3));
         numQty.Minimum = -10_000_000;
@@ -182,12 +234,17 @@ public class ProductEditForm : DialogBase
         chkExpiry.CheckedChanged += (_, _) => dtpExpiry.Enabled = chkExpiry.Checked;
 
         chkActive = Ui.Field(Body, "الحالة", new CheckBox { Text = "الصنف مفعل ويظهر في البيع", AutoSize = true });
-        Ui.Note(Body, "تلميح: ضع المؤشر في خانة الباركود ثم امسح الصنف بقارئ الباركود.", Ui.Gray);
+        Ui.Note(Body, existing == null
+            ? "الباركود يُولَّد تلقائياً، ويمكن مسح الباركود المطبوع بالقارئ بدلاً منه. عند تعليم أكثر من صف يأخذ أول صف الباركود المكتوب، وكل صف بعده باركوداً تلقائياً."
+            : "تلميح: ضع المؤشر في خانة الباركود ثم امسح الصنف بقارئ الباركود.", Ui.Gray);
 
-        // تعبئة البيانات
-        txtBarcode.Text = product.Barcode ?? "";
+        // تعبئة البيانات (الصنف الجديد يأخذ باركود تلقائي)
+        txtBarcode.Text = existing == null ? ProductRepo.GenerateBarcode() : product.Barcode ?? "";
+        // الباركود محدد بالكامل عند دخول الخانة، فمسح القارئ يستبدله بدل أن يُضاف إليه
+        txtBarcode.Enter += (_, _) => BeginInvoke(new Action(txtBarcode.SelectAll));
         txtName.Text = product.Name ?? "";
         cmbCategory.SelectedItem = cmbCategory.Items.Cast<Category>().FirstOrDefault(c => c.Id == (product.CategoryId ?? 0)) ?? cmbCategory.Items[0];
+        if (cmbGrade != null) cmbGrade.SelectedItem = Grades.Clean(product.Grade) ?? Grades.NoGrade;
         numBuy.Value = Clamp(numBuy, product.BuyPrice);
         numSell.Value = Clamp(numSell, product.SellPrice);
         numQty.Value = Clamp(numQty, product.Quantity);
@@ -202,7 +259,13 @@ public class ProductEditForm : DialogBase
         {
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; txtName.Focus(); }
         };
-        Shown += (_, _) => (existing == null ? txtBarcode : txtName).Focus();
+        Shown += (_, _) =>
+        {
+            var first = existing == null ? txtBarcode : txtName;
+            first.Focus();
+            first.SelectAll();
+        };
+        if (existing == null) CancelBtn.Text = "إغلاق";
     }
 
     static decimal Clamp(NumericUpDown n, decimal v) => Math.Max(n.Minimum, Math.Min(n.Maximum, v));
@@ -227,29 +290,81 @@ public class ProductEditForm : DialogBase
         if (numSell.Value == 0 && !Ui.Confirm("سعر البيع صفر. هل تريد المتابعة؟")) return;
         if (numSell.Value < numBuy.Value && !Ui.Confirm("سعر البيع أقل من سعر الشراء (ستبيع بخسارة). هل تريد المتابعة؟")) return;
 
-        product.Barcode = barcode.Length == 0 ? null : barcode;
-        product.Name = name;
         var catId = (cmbCategory.SelectedItem as Category)?.Id ?? 0;
-        product.CategoryId = catId == 0 ? null : catId;
-        product.BuyPrice = numBuy.Value;
-        product.SellPrice = numSell.Value;
-        product.Quantity = numQty.Value;
-        product.MinQuantity = numMin.Value;
-        product.ExpiryDate = chkExpiry.Checked ? dtpExpiry.Value.Date : null;
-        product.IsActive = chkActive.Checked;
+        void Fill(Product p, string grade, string code)
+        {
+            p.Barcode = string.IsNullOrEmpty(code) ? null : code;
+            p.Name = name;
+            p.CategoryId = catId == 0 ? null : catId;
+            p.Grade = grade;
+            p.BuyPrice = numBuy.Value;
+            p.SellPrice = numSell.Value;
+            p.Quantity = numQty.Value;
+            p.MinQuantity = numMin.Value;
+            p.ExpiryDate = chkExpiry.Checked ? dtpExpiry.Value.Date : null;
+            p.IsActive = chkActive.Checked;
+        }
 
+        if (product.Id != 0)
+        {
+            Fill(product, cmbGrade.SelectedIndex > 0 ? (string)cmbGrade.SelectedItem : null, barcode);
+            try { ProductRepo.Update(product); }
+            catch (SqliteException ex) { Ui.Error("تعذر حفظ الصنف:\n" + ex.Message); return; }
+            base.OnOk();
+            return;
+        }
+
+        // صنف جديد: صنف مستقل لكل صف معلَّم (أول صف يأخذ الباركود المكتوب، والباقي باركود تلقائي)
+        var grades = gradeChecks.Where(c => c.Checked).Select(c => (string)c.Tag).ToList();
+        if (grades.Count == 0) grades.Add(null);
+        var existingKeys = ProductRepo.Search(name, null, includeInactive: true).Select(p => Grades.Key(p.Name, p.Grade)).ToHashSet();
+        var skipped = grades.Where(g => existingKeys.Contains(Grades.Key(name, g))).ToList();
+        var todo = grades.Except(skipped).ToList();
+        if (todo.Count == 0)
+        {
+            Ui.Warn(grades.Count == 1 && grades[0] == null
+                ? $"الصنف \"{name}\" موجود بالفعل."
+                : $"الصنف \"{name}\" موجود بالفعل لكل الصفوف المعلَّمة.");
+            return;
+        }
+        if (skipped.Count > 0 && !Ui.Confirm($"\"{name}\" موجود بالفعل لـ: {string.Join("، ", skipped)}.\nسيُضاف للصفوف الأخرى فقط. هل تريد المتابعة؟"))
+            return;
+
+        var added = new List<Product>();
         try
         {
-            if (product.Id == 0) ProductRepo.Insert(product);
-            else ProductRepo.Update(product);
+            for (int i = 0; i < todo.Count; i++)
+            {
+                var p = new Product();
+                Fill(p, todo[i], i == 0 ? barcode : ProductRepo.GenerateBarcode());
+                ProductRepo.Insert(p);
+                added.Add(p);
+            }
         }
         catch (SqliteException ex)
         {
             Ui.Error("تعذر حفظ الصنف:\n" + ex.Message);
-            return;
+            if (added.Count == 0) return;
         }
-        base.OnOk();
+
+        // النافذة تبقى مفتوحة لصنف آخر (نفس التصنيف والصفوف) حتى الضغط على "إغلاق"
+        AddedCount += added.Count;
+        Text = $"صنف جديد  —  تمت إضافة {AddedCount} صنف (آخرها: {name}" + (added.Count > 1 ? $" لـ {added.Count} صفوف)" : added[0].Grade != null ? $" - {added[0].Grade})" : ")");
+        product = new Product { IsActive = true };
+        txtBarcode.Text = ProductRepo.GenerateBarcode();
+        txtName.Clear();
+        numBuy.Value = 0;
+        numSell.Value = 0;
+        numQty.Value = 0;
+        numMin.Value = 0;
+        chkExpiry.Checked = false;
+        chkActive.Checked = true;
+        txtBarcode.Focus();
+        txtBarcode.SelectAll();
     }
+
+    /// <summary>عدد الأصناف التي أُضيفت من هذه النافذة (لتحديث القائمة بعد إغلاقها).</summary>
+    public int AddedCount { get; private set; }
 }
 
 public class CategoriesForm : Form
