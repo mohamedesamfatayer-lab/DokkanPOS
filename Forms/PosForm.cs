@@ -216,12 +216,28 @@ public class PosForm : Form
             Ui.Warn("الكمية غير صحيحة. اكتب رقماً مثل 1 أو 2.5");
         };
 
-        cmbCategory.SelectedIndexChanged += (_, _) => LoadCategoryProducts();
-        cmbGrade.SelectedIndexChanged += (_, _) => LoadCategoryProducts();
+        // تغيير التصنيف يرجّع الصف إلى "كل الصفوف"، حتى لا يبقى صف الكتب مختاراً مع الكراسات
+        // فتظهر قائمة الأصناف فارغة ومعطّلة. والتصنيف الذي ليس في أصنافه صفوف (كراسات، أدوات...)
+        // تظهر معه قائمة الصف فارغة ومعطّلة.
+        bool resettingGrade = false;
+        cmbCategory.SelectedIndexChanged += (_, _) =>
+        {
+            resettingGrade = true;
+            try
+            {
+                bool gradesHere = cmbCategory.SelectedItem is not Category c ||
+                    ProductRepo.Search("", c.Id, includeInactive: false).Any(p => !string.IsNullOrEmpty(p.Grade));
+                cmbGrade.Enabled = gradesHere;
+                cmbGrade.SelectedIndex = gradesHere ? 0 : -1;
+            }
+            finally { resettingGrade = false; }
+            LoadCategoryProducts();
+        };
+        cmbGrade.SelectedIndexChanged += (_, _) => { if (!resettingGrade) LoadCategoryProducts(); };
         // اختيار التصنيف أو الصف لا يفتح قائمة الأصناف؛ تفتحها أنت بالسهم أو F7. Enter ينقل المؤشر إليها
         cmbCategory.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; cmbGrade.Focus(); }
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; (cmbGrade.Enabled ? cmbGrade : (Control)cmbProduct).Focus(); }
         };
         cmbGrade.KeyDown += (_, e) =>
         {
