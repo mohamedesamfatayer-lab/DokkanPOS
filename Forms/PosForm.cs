@@ -234,7 +234,7 @@ public class PosForm : Form
             {
                 e.SuppressKeyPress = true;
                 e.Handled = true;
-                BeginInvoke(new Action(AddFromCategoryList));
+                QueuePick();
             }
         };
         cmbProduct.KeyUp += (_, _) => navigatingProducts = false;
@@ -242,7 +242,7 @@ public class PosForm : Form
         cmbProduct.SelectionChangeCommitted += (_, _) =>
         {
             if (fillingProducts || navigatingProducts) return;
-            BeginInvoke(new Action(AddFromCategoryList));
+            QueuePick();
         };
         // منع تغيير الصنف بعجلة الماوس بالخطأ
         cmbProduct.MouseWheel += (_, e) =>
@@ -411,6 +411,16 @@ public class PosForm : Form
         Cursor.Current = Cursors.Default;
     }
 
+    /// <summary>الاختيار من القائمة بـ Enter يُطلق حدثين معاً (اختيار + ضغط Enter)؛ نضيف الصنف مرة واحدة فقط
+    /// حتى لا تُفتح القائمة مرة ثانية وتسحب المؤشر من خانة الكمية.</summary>
+    bool pickQueued;
+    void QueuePick()
+    {
+        if (pickQueued) return;
+        pickQueued = true;
+        BeginInvoke(new Action(() => { pickQueued = false; AddFromCategoryList(); }));
+    }
+
     void AddFromCategoryList()
     {
         if (!cmbProduct.Enabled) return;
@@ -419,7 +429,12 @@ public class PosForm : Form
         {
             // لم يُحدَّد صنف: إن كان البحث يطابق صنفاً واحداً فقط نضيفه
             var words = SearchKey(cmbProduct.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length == 0) { cmbProduct.DroppedDown = true; Cursor.Current = Cursors.Default; return; }
+            if (words.Length == 0)
+            {
+                // لا نفتح القائمة أثناء كتابة الكمية في الفاتورة
+                if (grid.IsCurrentCellInEditMode) return;
+                cmbProduct.DroppedDown = true; Cursor.Current = Cursors.Default; return;
+            }
             var matches = categoryProducts.Where(p => Matches(p, words)).ToList();
             if (matches.Count == 1) product = matches[0];
             else
