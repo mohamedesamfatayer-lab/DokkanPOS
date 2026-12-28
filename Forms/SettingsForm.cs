@@ -50,7 +50,7 @@ public class SettingsForm : DialogBase
         tools.Controls.Add(Ui.Button("فتح مجلد البيانات", Ui.Gray, (_, _) => OpenDataFolder(), 170, 36));
         Ui.Field(Body, "أدوات", tools);
 
-        Ui.Note(Body, $"مكان البيانات: {Db.DataFolder}\nنسخة احتياطية تلقائية يومية في مجلد Backups (آخر 14 يوم).", Ui.Gray);
+        Ui.Note(Body, $"مكان البيانات: {Db.DataFolder}\nنسخة احتياطية تلقائية يومية في مجلد Backups (آخر 30 نسخة).", Ui.Gray);
     }
 
     AppSettings FromForm() => new()

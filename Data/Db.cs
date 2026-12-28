@@ -95,14 +95,14 @@ public static class Db
         src.BackupDatabase(dst);
     }
 
-    /// <summary>نسخة احتياطية يومية تلقائية، ويُحتفظ بآخر 14 نسخة.</summary>
+    /// <summary>نسخة احتياطية يومية تلقائية، ويُحتفظ بآخر 30 نسخة.</summary>
     public static void AutoBackup()
     {
         Directory.CreateDirectory(BackupFolder);
         var today = Path.Combine(BackupFolder, $"dokkan-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.db");
         if (!File.Exists(today)) BackupTo(today);
 
-        foreach (var old in new DirectoryInfo(BackupFolder).GetFiles("dokkan-*.db").OrderByDescending(f => f.Name).Skip(14))
+        foreach (var old in new DirectoryInfo(BackupFolder).GetFiles("dokkan-*.db").OrderByDescending(f => f.Name).Skip(30))
             old.Delete();
     }
 
