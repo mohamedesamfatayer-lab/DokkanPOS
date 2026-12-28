@@ -30,6 +30,10 @@ public static class UserRepo
         return c.Query($"SELECT {Cols} FROM Users WHERE Id=$id", Map, ("$id", id)).FirstOrDefault();
     }
 
+    /// <summary>يحذف المسافات الزائدة والتطويل (ـ) حتى يُكتب الاسم العربي بأكثر من شكل ويُقبل.</summary>
+    public static string CleanUsername(string s) =>
+        System.Text.RegularExpressions.Regex.Replace((s ?? "").Replace("ـ", ""), @"\s+", " ").Trim();
+
     public static User GetByUsername(string username)
     {
         using var c = Db.Open();
@@ -38,7 +42,7 @@ public static class UserRepo
 
     public static User Authenticate(string username, string password)
     {
-        var user = GetByUsername(username.Trim());
+        var user = GetByUsername(CleanUsername(username));
         if (user == null || !user.IsActive) return null;
         return PasswordHasher.Verify(password, user.PasswordHash, user.Salt) ? user : null;
     }

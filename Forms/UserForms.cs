@@ -119,7 +119,7 @@ public class UserEditForm : DialogBase
         presets.Controls.Add(Ui.Button("مشرف", Ui.Teal, (_, _) => ApplyPreset(Perm.Sell | Perm.Discount | Perm.ManageProducts | Perm.ManagePurchases | Perm.ViewInvoices | Perm.CancelInvoice | Perm.Returns | Perm.ViewReports | Perm.ManageExpenses), 110, 34));
         presets.Controls.Add(Ui.Button("إلغاء الكل", Ui.Gray, (_, _) => ApplyPreset(Perm.None), 110, 34));
         Ui.Field(Body, "قوالب جاهزة", presets);
-        if (isNew) Ui.Note(Body, $"اسم المستخدم بالإنجليزي (حروف وأرقام). كلمة المرور {ChangePasswordForm.MinLength} أحرف على الأقل.", Ui.Gray);
+        if (isNew) Ui.Note(Body, $"اسم المستخدم بالعربي أو الإنجليزي. كلمة المرور {ChangePasswordForm.MinLength} أحرف على الأقل.", Ui.Gray);
 
         txtUsername.Text = user.Username ?? "";
         txtFullName.Text = user.FullName ?? "";
@@ -146,12 +146,12 @@ public class UserEditForm : DialogBase
 
     protected override void OnOk()
     {
-        var username = txtUsername.Text.Trim();
+        var username = UserRepo.CleanUsername(txtUsername.Text);
         var fullName = txtFullName.Text.Trim();
 
-        if (!Regex.IsMatch(username, @"^[A-Za-z0-9_.]{3,30}$"))
+        if (!Regex.IsMatch(username, @"^[\p{L}\p{Nd}_. ]{3,30}$"))
         {
-            Ui.Warn("اسم المستخدم يجب أن يكون بالإنجليزي (حروف وأرقام و _ أو .) من 3 إلى 30 حرفاً.");
+            Ui.Warn("اسم المستخدم يكون بحروف عربية أو إنجليزية وأرقام (ويمكن مسافة و _ و .) من 3 إلى 30 حرفاً.");
             txtUsername.Focus();
             return;
         }

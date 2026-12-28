@@ -15,7 +15,6 @@ public class SettingsForm : DialogBase
     readonly NumericUpDown numTax;
     readonly ComboBox cmbPrinter;
     readonly ComboBox cmbPaper;
-    readonly CheckBox chkAutoPrint;
 
     public SettingsForm() : base("الإعدادات", 680, 640)
     {
@@ -42,7 +41,7 @@ public class SettingsForm : DialogBase
         cmbPaper.Items.AddRange(new object[] { "80 مم (الأشهر)", "58 مم (صغير)" });
         cmbPaper.SelectedIndex = s.PaperWidthMm == 58 ? 1 : 0;
 
-        chkAutoPrint = Ui.Field(Body, "الطباعة", new CheckBox { Text = "طباعة الفاتورة تلقائياً بعد كل عملية بيع", AutoSize = true, Checked = s.AutoPrint });
+        Ui.Note(Body, "بعد حفظ كل فاتورة أو مرتجع يسألك البرنامج: هل تريد الطباعة؟", Ui.Gray);
 
         var tools = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
         tools.Controls.Add(Ui.Button("طباعة تجريبية", Ui.Teal, (_, _) => TestPrint(false), 150, 36));
@@ -63,7 +62,7 @@ public class SettingsForm : DialogBase
         DefaultTaxPercent = numTax.Value,
         PrinterName = cmbPrinter.SelectedItem as string == DefaultPrinterText ? "" : cmbPrinter.SelectedItem as string,
         PaperWidthMm = cmbPaper.SelectedIndex == 1 ? 58 : 80,
-        AutoPrint = chkAutoPrint.Checked,
+        AutoPrint = false,
     };
 
     void TestPrint(bool preview)

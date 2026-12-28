@@ -641,12 +641,8 @@ public class PosForm : Form
         var msg = $"تم حفظ الفاتورة رقم {id}\nالإجمالي: {Ui.Money(total)}";
         if (paid > total) msg += $"\nالباقي للعميل: {Ui.Money(paid - total)}";
 
-        if (AppSettings.Current.AutoPrint)
-        {
-            TryPrint(id);
-            Ui.Info(msg);
-        }
-        else if (Ui.Confirm(msg + "\n\nهل تريد طباعة الفاتورة؟", defaultYes: true))
+        // يسأل دائماً قبل الطباعة
+        if (Ui.Confirm(msg + "\n\nهل تريد طباعة الفاتورة؟", defaultYes: true))
         {
             TryPrint(id);
         }

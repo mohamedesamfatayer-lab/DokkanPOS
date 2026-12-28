@@ -228,12 +228,7 @@ public class ReturnForm : Form
         {
             var ret = ReturnRepo.Save(invoice.Id, lines.ToList(), txtReason.Text, Session.CurrentUser.Id);
             var msg = $"تم حفظ المرتجع رقم {ret.Id}.\nرُدّ للعميل: {Ui.Money(ret.Total)}";
-            if (AppSettings.Current.AutoPrint)
-            {
-                TryPrint(ret.Id, false);
-                Ui.Info(msg);
-            }
-            else if (Ui.Confirm(msg + "\n\nهل تريد طباعة إيصال المرتجع؟", defaultYes: true))
+            if (Ui.Confirm(msg + "\n\nهل تريد طباعة إيصال المرتجع؟", defaultYes: true))
             {
                 TryPrint(ret.Id, false);
             }
