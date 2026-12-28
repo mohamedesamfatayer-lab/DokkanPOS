@@ -38,11 +38,12 @@ public class PosForm : Form
         ShowInTaskbar = false;
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(8) };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        // لوحة الحساب والأزرار على اليمين، والفاتورة على اليسار
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 410));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         // ================= منطقة الأصناف =================
-        var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0, 0, 8, 0) };
+        var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(8, 0, 0, 0) };
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -168,8 +169,8 @@ public class PosForm : Form
         right.Controls.Add(fields, 0, 1);
         right.Controls.Add(buttons, 0, 2);
 
-        root.Controls.Add(left, 0, 0);
-        root.Controls.Add(right, 1, 0);
+        root.Controls.Add(right, 0, 0);
+        root.Controls.Add(left, 1, 0);
         Controls.Add(root);
 
         // ================= الأحداث =================
