@@ -48,6 +48,7 @@ public class ReturnForm : Form
         Ui.Col(grid, nameof(ReturnLine.Available), "المتاح للإرجاع", 80, "0.###");
         var qtyCol = Ui.Col(grid, nameof(ReturnLine.ReturnQty), "الكمية المرتجعة (اكتبها)", 105, "0.###");
         qtyCol.ReadOnly = false;
+        Ui.NumberEdit(qtyCol);
         qtyCol.DefaultCellStyle.BackColor = Color.FromArgb(255, 253, 231);
         qtyCol.DefaultCellStyle.Font = Ui.BoldFont;
         var damagedCol = new DataGridViewCheckBoxColumn

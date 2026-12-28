@@ -110,6 +110,7 @@ public class PosForm : Form
         Ui.Col(grid, nameof(CartItem.UnitPrice), "السعر", 90, "N2");
         var qtyCol = Ui.Col(grid, nameof(CartItem.Quantity), "الكمية (تعديل)", 90, "0.###");
         qtyCol.ReadOnly = false;
+        Ui.NumberEdit(qtyCol);
         qtyCol.DefaultCellStyle.BackColor = Color.FromArgb(255, 253, 231);
         Ui.Col(grid, nameof(CartItem.LineTotal), "الإجمالي", 100, "N2");
         grid.DataSource = cart;

@@ -140,14 +140,40 @@ public static class Ui
             e.Value = LatinDigits(s);
             e.FormattingApplied = true;
         };
-        // خانة تعديل الرقم (مثل الكمية) تُكتب من اليسار لليمين
-        g.EditingControlShowing += (_, e) =>
+    }
+
+    /// <summary>خانة رقم قابلة للتعديل (مثل الكمية): تُكتب من اليسار لليمين فتظهر أرقامها بالإنجليزية.
+    /// الاتجاه يُحدَّد عند إنشاء خانة التعديل نفسها، لأن تغييره بعد ظهورها يعيد إنشاءها
+    /// فيتوقف الجدول عن ملاحظة ما يُكتب فيها بعد أول سطر وتضيع الكمية.</summary>
+    public static void NumberEdit(DataGridViewTextBoxColumn c) => c.CellTemplate = new LtrNumberCell();
+
+    sealed class LtrNumberCell : DataGridViewTextBoxCell
+    {
+        public override Type EditType => typeof(LtrNumberEditor);
+    }
+
+    sealed class LtrNumberEditor : DataGridViewTextBoxEditingControl
+    {
+        string lastText;
+        public LtrNumberEditor() { RightToLeft = RightToLeft.No; }
+
+        public override void PrepareEditingControlForEdit(bool selectAll)
         {
-            if (e.Control is TextBox t && g.CurrentCell?.ValueType is { } vt &&
-                (vt == typeof(decimal) || vt == typeof(int) || vt == typeof(long) || vt == typeof(double)))
-                t.RightToLeft = RightToLeft.No;
-            else if (e.Control is TextBox t2) t2.RightToLeft = RightToLeft.Inherit;
-        };
+            base.PrepareEditingControlForEdit(selectAll);
+            lastText = Text;
+        }
+
+        // خانة من اليسار لليمين داخل جدول من اليمين لليسار: بعد أول سطر لا يصل للجدول خبر أن النص تغيّر
+        // فيتجاهل الكمية المكتوبة. لذلك نُبلغه بأنفسنا بعد كل حرف أو لصق أو حذف.
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg is not (0x100 or 0x102 or 0x286 or 0x300 or 0x302 or 0x303 or 0x304)) return;
+            if (EditingControlDataGridView is not { IsCurrentCellInEditMode: true } g || Text == lastText) return;
+            lastText = Text;
+            EditingControlValueChanged = true;
+            g.NotifyCurrentCellDirty(true);
+        }
     }
 
     public static Button Button(string text, Color back, EventHandler onClick, int width = 140, int height = 42)
